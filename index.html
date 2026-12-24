@@ -6,7 +6,6 @@
   <title>쌍근 (SSAANGN) - 교육용 실시간 학급 대전 & 연습판</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -375,18 +374,20 @@
               </button>
             </div>
           </div>
-        </div>
 
-        <!-- [2] 실시간 진행 현황 뷰 (라운드 진행 중일 때 표시) -->
-        <div id="dashLiveStatusView" class="hidden space-y-3">
-          <div class="bg-white p-4 rounded-2xl border border-[#e3dacb]">
-            <div class="flex items-center justify-between mb-3">
-              <span class="font-black text-sm text-[#2c241e]">📡 실시간 학생 풀이 현황</span>
-              <span class="text-xs text-[#6e6254]" id="liveCompletionText">완료: 0 / 0명</span>
+          <div class="bg-white p-4 rounded-2xl border border-[#e3dacb] flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2.5">
+                <span class="font-black text-sm text-[#2c241e]">👥 입장한 학생 명단</span>
+                <span id="lobbyPlayerCount" class="px-2 py-0.5 rounded-full bg-[#ffead6] text-[#d95d0b] text-xs font-black">0명</span>
+              </div>
+              <div id="lobbyPlayerList" class="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto content-start">
+                <span class="text-xs text-[#8c7f6e]">아직 입장한 학생이 없습니다...</span>
+              </div>
             </div>
-            <div id="liveStudentGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
-              <!-- 학생별 진행상태 카드 -->
-            </div>
+            <p class="text-[11px] text-[#8c7f6e] mt-3 pt-2 border-t border-[#f0eadf]">
+              💡 모든 학생이 모이면 위쪽에서 제시어 2글자를 입력하고 <strong>[🚀 라운드 시작!]</strong>을 눌러주세요.
+            </p>
           </div>
         </div>
 
@@ -487,14 +488,15 @@
   <script>
     /**
      * ============================================================================
-     * 1. Canvas 미리보기 + 다운로드/웹 호스팅 겸용 하이브리드 실시간 동기화 엔진
+     * 1. 학교 방화벽 100% 통과 표준 HTTPS(443) 실시간 동기화 엔진 (ntfy.sh + 로컬 폴백)
      * ============================================================================
      */
-    const ROOM_TOPIC_PREFIX = 'ssaangn-edu-live-v2/rooms/';
-    let mqttClient = null;
+    const NTFY_BASE_URL = 'https://ntfy.sh';
+    const ROOM_TOPIC_PREFIX = 'ssaangn-kr-edu-2026-room-';
     let isBrokerConnected = false;
-    let transportMode = 'local'; // 'mqtt' | 'local'
+    let transportMode = 'local'; // 'https_stream' | 'local'
     let localChannel = null;
+    let activeEventSource = null;
 
     // 기기 고유 식별자 (새로고침해도 유지되도록 sessionStorage 사용)
     function getOrCreateClientId() {
@@ -518,12 +520,175 @@
       }
       const dashPill = document.getElementById('dashCloudStatusPill');
       if (dashPill) {
-        if (transportMode === 'mqtt' && connected) {
-          dashPill.textContent = '🟢 클라우드 연결됨 (스마트폰 입장 가능)';
+        if (transportMode === 'https_stream' && connected) {
+          dashPill.textContent = '🟢 표준 HTTPS 클라우드 연결됨 (스마트폰 입장 가능)';
           dashPill.className = 'px-2.5 py-1 rounded-full bg-[#d3f9d8] text-[11px] font-bold text-[#2b8a3e]';
         } else {
           dashPill.textContent = '🟡 로컬 모드 (서버 재연결을 눌러주세요)';
           dashPill.className = 'px-2.5 py-1 rounded-full bg-[#fff3d6] text-[11px] font-bold text-[#c95608]';
+        }
+      }
+    }
+
+    function getRoomChannelName(roomCode) {
+      return `${ROOM_TOPIC_PREFIX}${roomCode}`;
+    }
+
+    function subscribeToHttpsRoomStream(roomCode) {
+      if (activeEventSource) {
+        try { activeEventSource.close(); } catch (e) {}
+        activeEventSource = null;
+      }
+      if (transportMode !== 'https_stream') return;
+
+      const channel = getRoomChannelName(roomCode);
+      // since=all 로 접속 즉시 과거 12시간 내 방 상태와 학생 명단 이벤트를 모두 수신
+      const sseUrl = `${NTFY_BASE_URL}/${channel}/sse?since=all`;
+      try {
+        const es = new EventSource(sseUrl);
+        activeEventSource = es;
+
+        es.onmessage = (ev) => {
+          if (!ev.data) return;
+          try {
+            const envelope = JSON.parse(ev.data);
+            if (!envelope || !envelope.message) return;
+            const packet = JSON.parse(envelope.message);
+            if (packet && packet.topic) {
+              handleIncomingRealtimeMessage(packet.topic, packet.payload);
+            }
+          } catch (e) {}
+        };
+
+        es.onerror = () => {
+          // 일시 끊김 시 EventSource가 자동 재연결함
+        };
+      } catch (e) {}
+    }
+
+    window.reconnectCloudForRoom = async function() {
+      isBrokerConnected = false;
+      await initRealtimeBroker();
+      if (classSession.active && classSession.roomCode) {
+        subscribeToHttpsRoomStream(classSession.roomCode);
+        if (classSession.role === 'teacher' && classSession.roomData) {
+          const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
+          publishMessage(`${baseTopic}/state`, classSession.roomData, true);
+        }
+      }
+    };
+
+    function isCanvasRestrictedEnv() {
+      const host = window.location.hostname || '';
+      const proto = window.location.protocol || '';
+      return proto === 'about:' || host.includes('googleusercontent.com') || host.includes('webcontainer') || window.self !== window.top;
+    }
+
+    function initLocalRealtimeChannel() {
+      if (typeof BroadcastChannel !== 'undefined' && !localChannel) {
+        try {
+          localChannel = new BroadcastChannel('ssaangn_edu_local_bus');
+          localChannel.onmessage = (ev) => {
+            if (ev.data && ev.data.topic) {
+              handleIncomingRealtimeMessage(ev.data.topic, ev.data.payload);
+            }
+          };
+        } catch (e) {}
+      }
+      window.addEventListener('storage', (ev) => {
+        if (ev.key && ev.key.startsWith('ssaangn_bus_') && ev.newValue) {
+          try {
+            const parsed = JSON.parse(ev.newValue);
+            handleIncomingRealtimeMessage(parsed.topic, parsed.payload);
+          } catch (e) {}
+        }
+      });
+    }
+
+    async function initRealtimeBroker() {
+      initLocalRealtimeChannel();
+
+      if (isCanvasRestrictedEnv()) {
+        transportMode = 'local';
+        updateServerStatusUI(true, '● 미리보기/로컬 실시간 모드 준비됨');
+        return true;
+      }
+
+      updateServerStatusUI(false, 'HTTPS 실시간 서버 연결 확인 중...');
+      try {
+        const resp = await fetch(`${NTFY_BASE_URL}/v1/health`, { cache: 'no-store' });
+        if (resp.ok) {
+          transportMode = 'https_stream';
+          updateServerStatusUI(true, '● HTTPS 클라우드 실시간 서버 연결됨');
+          return true;
+        }
+      } catch (e) {}
+
+      transportMode = 'local';
+      updateServerStatusUI(true, '● 로컬 실시간 모드 연결됨');
+      return true;
+    }
+
+    function publishMessage(topic, payloadObj, retain = false) {
+      // 1) 로컬 상태 저장 및 동일 브라우저 탭 간 즉시 동기화
+      if (retain) {
+        try {
+          if (payloadObj === '') {
+            localStorage.removeItem('ssaangn_retain_' + topic);
+          } else {
+            localStorage.setItem('ssaangn_retain_' + topic, JSON.stringify(payloadObj));
+          }
+        } catch (e) {}
+      }
+      if (localChannel) {
+        try {
+          localChannel.postMessage({ topic, payload: payloadObj });
+        } catch (e) {}
+      }
+
+      // 2) 표준 HTTPS POST(443 포트)로 방 채널에 실시간 전송 (학교 방화벽 100% 통과)
+      if (transportMode === 'https_stream' && classSession.roomCode) {
+        const channel = getRoomChannelName(classSession.roomCode);
+        fetch(`${NTFY_BASE_URL}/${channel}`, {
+          method: 'POST',
+          body: JSON.stringify({ topic, payload: payloadObj, ts: Date.now() })
+        }).catch(() => {});
+      }
+    }
+
+    function handleIncomingRealtimeMessage(topic, data) {
+      if (!classSession.active || !classSession.roomCode) return;
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
+      if (!topic.startsWith(baseTopic)) return;
+      if (!data || typeof data !== 'object') return;
+
+      // 0) 학생의 방 정보 동기화 요청(ping)에 교사가 즉시 현재 방 상태 응답
+      if (topic === `${baseTopic}/ping` && classSession.role === 'teacher' && classSession.roomData) {
+        publishMessage(`${baseTopic}/state`, classSession.roomData, true);
+        return;
+      }
+
+      // 1) 방 상태 동기화 (더 최신 상태만 반영)
+      if (topic === `${baseTopic}/state`) {
+        if (!data.roomCode) return;
+        const prevUpdated = classSession.roomData?.updatedAt || 0;
+        const nextUpdated = data.updatedAt || 0;
+        if (nextUpdated >= prevUpdated) {
+          classSession.roomData = data;
+          handleRoomStateChange(data);
+        }
+      }
+
+      // 2) 학생 개별 상태 업데이트 (더 최신 상태만 반영)
+      if (topic.startsWith(`${baseTopic}/players/`)) {
+        if (!data.playerId) return;
+        const prevP = classSession.playersMap[data.playerId];
+        if (!prevP || (data.updatedAt || 0) >= (prevP.updatedAt || 0)) {
+          classSession.playersMap[data.playerId] = data;
+          renderClassPlayersAndLeaderboard();
+          if (classSession.role === 'teacher') {
+            checkAutoEndRoundCondition();
+          }
         }
       }
     }
@@ -1034,23 +1199,125 @@
       classSession.playersMap = {};
 
       const baseTopic = `${ROOM_TOPIC_PREFIX}${roomCode}`;
-      if (transportMode === 'mqtt' && mqttClient) {
-        mqttClient.subscribe(`${baseTopic}/#`, { qos: 1 });
+      if (transportMode === 'https_stream') {
+        subscribeToHttpsRoomStream(roomCode);
       }
       publishMessage(`${baseTopic}/state`, initialRoomState, true);
 
-      // 교사가 대기실에 있는 동안 3초마다 방 존재 신호를 주기적으로 브로드캐스트
+      // 교사가 대기실에 있는 동안 5초마다 방 존재 신호를 주기적으로 전송
       if (classSession.heartbeatInterval) clearInterval(classSession.heartbeatInterval);
       classSession.heartbeatInterval = setInterval(() => {
         if (classSession.active && classSession.role === 'teacher' && classSession.roomData) {
           publishMessage(`${baseTopic}/state`, classSession.roomData, true);
         }
-      }, 3000);
+      }, 5000);
 
       closeModal('classLobbyModal');
       setupClassUIForRole();
       renderRoomQRCode(roomCode);
       handleRoomStateChange(initialRoomState);
+    };
+
+    // [학생] 방 번호 + 닉네임으로 입장
+    window.joinClassAsStudent = async function() {
+      const code = document.getElementById('joinRoomCodeInput').value.trim();
+      const nick = document.getElementById('studentNicknameInput').value.trim();
+      const feedback = document.getElementById('lobbyFeedback');
+
+      if (!/^\d{4}$/.test(code)) {
+        feedback.textContent = '4자리 방 번호를 정확히 입력해 주세요.';
+        return;
+      }
+      if (!nick || nick.length < 1) {
+        feedback.textContent = '사용할 닉네임을 입력해 주세요.';
+        return;
+      }
+      if (!isBrokerConnected) {
+        feedback.textContent = '클라우드 서버에 연결하는 중입니다...';
+        await initRealtimeBroker();
+      }
+
+      feedback.textContent = `방 #${code}에 연결하는 중입니다...`;
+
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${code}`;
+      let foundRoom = false;
+
+      // 1) 로컬 저장소(동일 브라우저/미리보기 탭)에서 먼저 확인
+      try {
+        const localSaved = localStorage.getItem('ssaangn_retain_' + `${baseTopic}/state`);
+        if (localSaved) {
+          const parsed = JSON.parse(localSaved);
+          if (parsed && parsed.roomCode === code) {
+            foundRoom = true;
+            classSession.roomData = parsed;
+          }
+        }
+      } catch (e) {}
+
+      // 2) 표준 HTTPS 서버(ntfy.sh)에서 해당 방의 최신 상태 히스토리를 즉시 조회 (0.2초 컷!)
+      if (!foundRoom && transportMode === 'https_stream') {
+        try {
+          const channel = getRoomChannelName(code);
+          const resp = await fetch(`${NTFY_BASE_URL}/${channel}/json?poll=1&since=all`, { cache: 'no-store' });
+          if (resp.ok) {
+            const rawLines = await resp.text();
+            const lines = rawLines.trim().split('\n');
+            for (const line of lines) {
+              if (!line) continue;
+              try {
+                const env = JSON.parse(line);
+                if (!env.message) continue;
+                const pkt = JSON.parse(env.message);
+                if (pkt.topic === `${baseTopic}/state` && pkt.payload && pkt.payload.roomCode === code) {
+                  foundRoom = true;
+                  classSession.roomData = pkt.payload;
+                }
+                if (pkt.topic && pkt.topic.startsWith(`${baseTopic}/players/`) && pkt.payload && pkt.payload.playerId) {
+                  classSession.playersMap[pkt.payload.playerId] = pkt.payload;
+                }
+              } catch (e) {}
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (!foundRoom) {
+        feedback.textContent = '방 응답이 없습니다. 선생님이 방을 먼저 열었는지 확인 후 다시 눌러주세요!';
+        return;
+      }
+
+      feedback.textContent = '';
+      classSession.active = true;
+      classSession.role = 'student';
+      classSession.roomCode = code;
+      classSession.playerId = MY_CLIENT_ID;
+      classSession.nickname = nick;
+
+      if (transportMode === 'https_stream') {
+        subscribeToHttpsRoomStream(code);
+      }
+
+      const myInitialPlayer = {
+        playerId: MY_CLIENT_ID,
+        nickname: nick,
+        totalCorrect: 0,
+        totalAttempts: 0,
+        totalHints: 0,
+        roundNumber: classSession.roomData?.round || 0,
+        roundStatus: 'waiting',
+        roundAttempts: 0,
+        roundHints: 0,
+        joinedAt: Date.now(),
+        updatedAt: Date.now()
+      };
+
+      classSession.playersMap[MY_CLIENT_ID] = myInitialPlayer;
+      publishMessage(`${baseTopic}/players/${MY_CLIENT_ID}`, myInitialPlayer, true);
+
+      closeModal('classLobbyModal');
+      setupClassUIForRole();
+      renderRoomQRCode(code);
+      handleRoomStateChange(classSession.roomData);
     };
 
     // [학생] 방 번호 + 닉네임으로 입장
@@ -1413,7 +1680,8 @@
           roundNumber: nextRound,
           roundStatus: 'playing',
           roundAttempts: 0,
-          roundHints: 0
+          roundHints: 0,
+          updatedAt: Date.now()
         };
         classSession.playersMap[p.playerId] = resetPlayer;
         publishMessage(`${baseTopic}/players/${p.playerId}`, resetPlayer, true);
@@ -1426,7 +1694,8 @@
         round: nextRound,
         currentWord: word,
         roundStartAtMs: Date.now(),
-        roundDurationSec: ROUND_DURATION_SEC
+        roundDurationSec: ROUND_DURATION_SEC,
+        updatedAt: Date.now()
       };
       classSession.roomData = nextRoomState;
       publishMessage(`${baseTopic}/state`, nextRoomState, true);
@@ -1469,7 +1738,8 @@
       const lbRoomState = {
         ...classSession.roomData,
         status: 'leaderboard',
-        lastAnswerWord: classSession.roomData.currentWord
+        lastAnswerWord: classSession.roomData.currentWord,
+        updatedAt: Date.now()
       };
 
       classSession.roomData = lbRoomState;
@@ -1494,7 +1764,8 @@
         roundNumber: classSession.roomData?.round || 1,
         roundStatus: status,
         roundAttempts: attempts,
-        roundHints: usedHint ? 1 : 0
+        roundHints: usedHint ? 1 : 0,
+        updatedAt: Date.now()
       };
 
       if (isFinalWin) {
@@ -1616,14 +1887,14 @@
         clearInterval(classSession.heartbeatInterval);
         classSession.heartbeatInterval = null;
       }
+      if (activeEventSource) {
+        try { activeEventSource.close(); } catch (e) {}
+        activeEventSource = null;
+      }
       if (classSession.roomCode) {
         const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
-        // 교사가 나가면 방 retained 메시지 정리
         if (classSession.role === 'teacher') {
           publishMessage(`${baseTopic}/state`, '', true);
-        }
-        if (transportMode === 'mqtt' && mqttClient) {
-          mqttClient.unsubscribe(`${baseTopic}/#`);
         }
       }
 
