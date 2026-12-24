@@ -1,0 +1,2106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>쌍근 (SSAANGN) - 교육용 실시간 학급 대전 & 연습판</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background-color: #f7f3eb;
+      color: #2c241e;
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: hidden;
+    }
+
+    .font-title {
+      font-family: 'Jua', sans-serif;
+    }
+
+    /* 원작 채소/과일 힌트 타일 색상 */
+    .hint-carrot { background-color: #ff8c38; color: #ffffff; border-color: #e06d1b; } /* 당근: 주황 */
+    .hint-mushroom { background-color: #f598b3; color: #3d1823; border-color: #db7693; } /* 버섯: 분홍 */
+    .hint-garlic { background-color: #e6d7bd; color: #3b3121; border-color: #c7b493; } /* 마늘: 베이지 */
+    .hint-eggplant { background-color: #9e6bc7; color: #ffffff; border-color: #7d4ca6; } /* 가지: 보라 */
+    .hint-banana { background-color: #ffd84d; color: #3d3105; border-color: #e0b624; } /* 바나나: 노랑 */
+    .hint-apple { background-color: #e85656; color: #ffffff; border-color: #c43939; } /* 사과: 빨강 */
+
+    /* 자판 상태 스타일 */
+    .key-btn {
+      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.14);
+    }
+    .key-btn:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: 0 0 0 rgba(0, 0, 0, 0.14);
+    }
+
+    .key-white { background-color: #ffffff; color: #2c241e; border: 1px solid #d6cec2; }
+    .key-gray { background-color: #b5afa6; color: #ffffff; border: 1px solid #99938a; }
+    .key-orange { background-color: #ff8c38; color: #ffffff; border: 1px solid #e06d1b; }
+    .key-red { background-color: #e85656; color: #ffffff; border: 1px solid #c43939; }
+    .key-disabled-red {
+      background-color: #8f3535;
+      color: rgba(255, 255, 255, 0.35);
+      border: 1px solid #6e2424;
+      cursor: not-allowed;
+      opacity: 0.65;
+    }
+
+    /* 호박 버튼 애니메이션 */
+    .pumpkin-ready {
+      background-color: #fff3d6;
+      border: 2px solid #ff8c38;
+      cursor: pointer;
+      animation: pulseGlow 1.5s infinite ease-in-out;
+    }
+    .pumpkin-locked {
+      background-color: #e8e2d7;
+      border: 1px solid #cfc7b8;
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .pumpkin-used {
+      background-color: #d4cdc1;
+      border: 1px solid #b8b0a2;
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 140, 56, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(255, 140, 56, 0); }
+    }
+
+    @keyframes keyHighlightPop {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 140, 56, 0.9); }
+      40% { transform: scale(1.22); box-shadow: 0 0 0 10px rgba(255, 140, 56, 0); }
+      100% { transform: scale(1); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.14); }
+    }
+    .key-just-revealed {
+      animation: keyHighlightPop 0.9s ease-out 2;
+      z-index: 10;
+    }
+
+    @keyframes tilePop {
+      0% { transform: scale(0.85); opacity: 0.5; }
+      60% { transform: scale(1.06); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .tile-pop {
+      animation: tilePop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes rowShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    .row-shake {
+      animation: rowShake 0.35s ease;
+    }
+
+    @keyframes countdownBounce {
+      0% { transform: scale(0.4); opacity: 0; }
+      50% { transform: scale(1.15); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .countdown-num {
+      animation: countdownBounce 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #d1c7b7; border-radius: 999px; }
+  </style>
+</head>
+<body class="bg-[#f7f3eb] text-[#2c241e]">
+
+  <!-- 상단 헤더 -->
+  <header class="w-full max-w-lg px-3 pt-2.5 pb-1.5 flex items-center justify-between border-b border-[#e3dacb] bg-[#fcf9f2]">
+    <div class="flex items-center gap-1.5">
+      <button onclick="openModal('helpModal')" class="px-2.5 py-2 rounded-xl bg-[#efe9dd] hover:bg-[#e5dccb] text-xs sm:text-sm font-bold transition" title="게임 규칙 안내">
+        ❓ 규칙
+      </button>
+      <button onclick="openClassLobbyModal()" class="px-2.5 py-2 rounded-xl bg-[#2c241e] hover:bg-[#453930] text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1" title="학급 온라인 대전">
+        🏫 학급 대전
+      </button>
+    </div>
+
+    <div class="flex flex-col items-center">
+      <div class="flex items-center gap-1">
+        <span class="text-xl">🥕</span>
+        <h1 class="font-title text-2xl tracking-tight text-[#2c241e]">쌍근</h1>
+        <span class="text-xl">🥕</span>
+      </div>
+      <span id="dictStatusBadge" class="text-[10px] text-[#7c7163] font-medium">표준어 사전 준비 중...</span>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <button id="soloNewGameBtn" onclick="startNewGame()" class="px-2.5 py-2 rounded-xl bg-[#ff8c38] hover:bg-[#eb7a28] text-white text-xs sm:text-sm font-bold shadow-sm transition" title="혼자 연습 새 문제">
+        🔄 새 문제
+      </button>
+      <button id="leaveRoomBtn" onclick="leaveClassRoom()" class="hidden px-2.5 py-2 rounded-xl bg-[#e85656] hover:bg-[#d14343] text-white text-xs sm:text-sm font-bold shadow-sm transition">
+        🚪 나가기
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 학급 대전 실시간 상단 상태바 (참가 시 표시) ==================== -->
+  <div id="liveClassBar" class="hidden w-full max-w-lg bg-[#2c241e] text-white px-3.5 py-2 flex items-center justify-between text-xs shadow-md">
+    <div class="flex items-center gap-2">
+      <span class="px-2 py-0.5 rounded-md bg-[#ff8c38] font-black text-white" id="liveRoomCodeBadge">방 #0000</span>
+      <span class="font-bold text-[#f7f3eb]" id="liveRoleLabel">학생: 홍길동</span>
+      <span class="text-[#d6cec2]" id="liveRoundBadge">1라운드</span>
+    </div>
+    <div class="flex items-center gap-2.5">
+      <div id="liveTimerBox" class="flex items-center gap-1 bg-black/40 px-2.5 py-1 rounded-lg font-mono font-black text-sm text-[#ffd84d]">
+        <span>⏱️</span>
+        <span id="liveTimerText">03:00</span>
+      </div>
+      <button onclick="openCurrentClassView()" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-bold text-[11px]">
+        📊 현황/순위
+      </button>
+    </div>
+  </div>
+
+  <!-- 메인 게임 컨테이너 (학생 플레이 & 혼자 연습 공용) -->
+  <main id="gamePlayMain" class="w-full max-w-md flex-1 flex flex-col justify-between px-3 py-2 gap-1.5">
+
+    <!-- 할머니 & 호랑이 대화형 안내창 -->
+    <section class="w-full bg-white rounded-2xl border border-[#e3dacb] px-3 py-2 shadow-sm flex items-center gap-2.5 min-h-[56px]">
+      <div id="npcAvatar" class="text-2xl sm:text-3xl flex-shrink-0 bg-[#fdf3e1] w-10 h-10 rounded-full flex items-center justify-center border border-[#f0dfc0]">
+        👵
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between">
+          <span id="npcName" class="text-[11px] font-bold text-[#9c6b30]">야채가게 할머니</span>
+          <span id="modeBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-[#f2ece1] text-[#6e6254] font-semibold">무제한 연습</span>
+        </div>
+        <p id="npcMessage" class="text-xs sm:text-sm font-medium text-[#2c241e] leading-snug break-keep mt-0.5">
+          어서 오세요~ 2글자 표준어를 입력하면 채소 힌트를 드릴게요!
+        </p>
+      </div>
+    </section>
+
+    <!-- 호박 / 다래 추가 힌트 상시 강조 배너 -->
+    <section id="pumpkinBanner" class="hidden w-full bg-gradient-to-r from-[#fff4db] to-[#ffe6bd] border-2 border-[#ff8c38] rounded-2xl px-3.5 py-2 shadow-sm items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span id="pumpkinBannerEmoji" class="text-2xl">🎃</span>
+        <div class="leading-tight">
+          <span id="pumpkinBannerTitle" class="text-[11px] font-extrabold text-[#c95608] block">호박 추가 힌트 발동!</span>
+          <span id="pumpkinBannerDesc" class="text-xs sm:text-sm font-bold text-[#2c241e]">정답에 자모가 포함됩니다</span>
+        </div>
+      </div>
+      <div id="pumpkinBannerJamo" class="w-10 h-10 rounded-xl bg-[#ff8c38] text-white font-black text-xl flex items-center justify-center shadow">
+        ㄱ
+      </div>
+    </section>
+
+    <!-- 7줄 추측 보드 -->
+    <section id="boardContainer" class="flex-1 flex flex-col justify-center gap-1.5 my-0.5 overflow-y-auto">
+      <!-- JS로 7행 동적 생성 -->
+    </section>
+
+    <!-- 상태 요약 & 교육용 편의 옵션 바 -->
+    <section class="w-full flex items-center justify-between px-1 text-[11px] text-[#6e6254]">
+      <div class="flex items-center gap-2">
+        <span>시도: <strong id="attemptCounter" class="text-[#2c241e]">0</strong> / 7</span>
+        <span id="soloStreakBox">연승: <strong id="streakCounter" class="text-[#e06d1b]">0</strong></span>
+      </div>
+      <label id="freeInputWrapper" class="flex items-center gap-1 cursor-pointer select-none" title="교과 용어나 신조어 연습 시 사전 검사를 끕니다">
+        <input type="checkbox" id="freeInputToggle" class="rounded accent-[#ff8c38]" />
+        <span>사전 검사 끄기(자유입력)</span>
+      </label>
+    </section>
+
+    <!-- 하단 원작 동일 4줄 두벌식 가상 키보드 -->
+    <section id="keyboardContainer" class="w-full bg-[#ebe4d8] p-1.5 sm:p-2 rounded-2xl border border-[#dcd2c2] shadow-inner flex flex-col gap-1.5">
+      <!-- JS로 4줄 키보드 동적 생성 -->
+    </section>
+
+  </main>
+
+  <!-- ==================== 3-2-1 카운트다운 풀스크린 오버레이 ==================== -->
+  <div id="countdownOverlay" class="fixed inset-0 bg-[#2c241e]/90 hidden flex-col items-center justify-center z-50 text-white p-6 text-center">
+    <span class="px-3 py-1 rounded-full bg-[#ff8c38] text-xs font-black mb-4" id="countdownRoundLabel">제 1 라운드 시작!</span>
+    <div id="countdownNumber" class="font-title text-8xl sm:text-9xl text-[#ffd84d] drop-shadow-lg countdown-num">3</div>
+    <p class="text-sm sm:text-base text-[#e6dec8] mt-6 font-medium">제한시간 3분! 가장 적은 기회와 힌트로 정답을 맞혀보세요!</p>
+  </div>
+
+  <!-- ==================== 학급 대전 입장/방 개설 선택 모달 ==================== -->
+  <div id="classLobbyModal" class="fixed inset-0 bg-black/55 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#fcf9f2] w-full max-w-md rounded-3xl border border-[#e0d6c5] shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 bg-[#f5efe4] border-b border-[#e0d6c5] flex items-center justify-between">
+        <h2 class="font-title text-xl text-[#2c241e]">🏫 학급 실시간 온라인 대전</h2>
+        <button onclick="closeModal('classLobbyModal')" class="w-8 h-8 rounded-full bg-[#e6dec8] hover:bg-[#d9ceb4] font-bold text-sm">✕</button>
+      </div>
+
+      <div class="p-5 space-y-5 text-sm">
+        <!-- 학생 입장 섹션 -->
+        <div class="bg-white p-4 rounded-2xl border border-[#e3dacb] space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-black text-base text-[#2c241e]">🎒 학생으로 참가하기</span>
+            <span class="text-[11px] text-[#ff8c38] font-bold">QR 스캔 또는 번호 입력</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-bold text-[#6e6254] mb-1">방 번호 (4자리)</label>
+              <input type="text" id="joinRoomCodeInput" maxlength="4" inputmode="numeric" placeholder="예: 4821"
+                     class="w-full px-3 py-2 rounded-xl border border-[#d1c7b7] text-center font-black text-base tracking-widest focus:outline-none focus:border-[#ff8c38]" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-[#6e6254] mb-1">내 닉네임</label>
+              <input type="text" id="studentNicknameInput" maxlength="8" placeholder="예: 2반 김민준"
+                     class="w-full px-3 py-2 rounded-xl border border-[#d1c7b7] text-center font-bold text-base focus:outline-none focus:border-[#ff8c38]" />
+            </div>
+          </div>
+          <button onclick="joinClassAsStudent()" class="w-full py-2.5 rounded-xl bg-[#ff8c38] hover:bg-[#e57827] text-white font-bold shadow-sm transition">
+            방 입장하기
+          </button>
+        </div>
+
+        <!-- 교사 방 개설 섹션 -->
+        <div class="bg-[#fdf6e9] p-4 rounded-2xl border border-[#ebd9b9] space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-black text-base text-[#2c241e]">👩‍🏫 선생님으로 방 만들기</span>
+            <span id="serverConnStatusBadge" class="text-[11px] font-bold text-[#ff8c38]">서버 연결 중...</span>
+          </div>
+          <p class="text-xs text-[#6e6254] leading-relaxed">
+            QR코드와 방 번호를 생성하여 학생들을 모으고, 직접 제시어를 입력해 실시간 대전을 진행합니다.
+          </p>
+          <button onclick="createClassAsTeacher()" class="w-full py-2.5 rounded-xl bg-[#2c241e] hover:bg-[#453930] text-white font-bold shadow-sm transition">
+            새 학급 방 개설하기 (QR 생성)
+          </button>
+        </div>
+
+        <p id="lobbyFeedback" class="text-xs text-center font-bold text-[#e85656] min-h-[16px]"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 학급 대전 대기실 / 진행 현황 / 리더보드 통합 모달 ==================== -->
+  <div id="classDashboardModal" class="fixed inset-0 bg-black/60 hidden items-center justify-center p-3 sm:p-4 z-40">
+    <div class="bg-[#fcf9f2] w-full max-w-2xl max-h-[90dvh] rounded-3xl border border-[#e0d6c5] shadow-2xl flex flex-col overflow-hidden">
+
+      <!-- 상단 바 -->
+      <div class="px-5 py-3.5 bg-[#2c241e] text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-1 rounded-lg bg-[#ff8c38] font-black text-sm" id="dashRoomCode">방 #0000</span>
+          <div>
+            <h2 class="font-title text-lg leading-none" id="dashHeaderTitle">학급 대전 대기실</h2>
+            <span class="text-[11px] text-[#d6cec2]" id="dashHeaderSub">학생들의 입장을 기다리고 있습니다</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="dashTimerBadge" class="hidden px-2.5 py-1 rounded-lg bg-black/50 font-mono font-black text-sm text-[#ffd84d]">03:00</span>
+          <button id="dashMinimizeBtn" onclick="closeModal('classDashboardModal')" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold">
+            게임판 보기
+          </button>
+        </div>
+      </div>
+
+      <!-- 본문 영역 (스크롤 가능) -->
+      <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+
+        <!-- [교사 전용] 다음 라운드 제시어 입력 및 시작 컨트롤 패널 (대기실 & 리더보드 상태 모두에서 표시) -->
+        <div id="teacherControlPanel" class="hidden bg-white p-4 rounded-2xl border-2 border-[#ff8c38] shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-black text-sm sm:text-base text-[#2c241e]" id="teacherControlTitle">👩‍🏫 제시어 출제 및 라운드 시작</span>
+            <span class="text-xs font-bold text-[#ff8c38]" id="teacherRoundInfo">현재 준비 중 (1라운드)</span>
+          </div>
+
+          <div id="teacherInputRow" class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="teacherPromptWordInput" maxlength="2" placeholder="제시어 2글자 입력 (예: 광합)"
+                   class="flex-1 px-3.5 py-2.5 rounded-xl border-2 border-[#d1c7b7] text-center text-lg font-black focus:outline-none focus:border-[#ff8c38]" />
+            <button onclick="pickRandomTeacherWord()" class="px-3 py-2.5 rounded-xl bg-[#efe9dd] hover:bg-[#e3dacb] text-xs font-bold text-[#2c241e] whitespace-nowrap">
+              🎲 추천 단어
+            </button>
+            <button onclick="teacherStartRound()" class="px-5 py-2.5 rounded-xl bg-[#ff8c38] hover:bg-[#e57827] text-white font-black text-sm shadow-sm whitespace-nowrap transition">
+              🚀 라운드 시작!
+            </button>
+          </div>
+
+          <!-- 라운드 진행 중일 때 교사 강제 종료 / 현황 안내 -->
+          <div id="teacherPlayingRow" class="hidden items-center justify-between bg-[#fff5e6] p-3 rounded-xl border border-[#ffd8a8]">
+            <div class="text-xs sm:text-sm">
+              <span class="text-[#6e6254]">현재 제시어:</span>
+              <strong class="text-lg font-black text-[#d95d0b] ml-1" id="teacherActiveWordDisplay">사과</strong>
+              <span class="text-xs text-[#6e6254] ml-2" id="teacherProgressSummary">(0/0명 완료)</span>
+            </div>
+            <button onclick="teacherForceEndRound()" class="px-3.5 py-2 rounded-xl bg-[#e85656] hover:bg-[#d14343] text-white text-xs font-bold shadow-sm">
+              ⏹️ 지금 라운드 종료 (순위 발표)
+            </button>
+          </div>
+
+          <p id="teacherControlFeedback" class="text-xs font-bold text-[#e85656]"></p>
+        </div>
+
+        <!-- [1] 대기실 뷰: QR코드 + 접속 학생 명단 -->
+        <div id="dashLobbyView" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="bg-white p-4 rounded-2xl border border-[#e3dacb] flex flex-col items-center justify-center text-center space-y-2.5">
+            <span class="text-xs font-bold text-[#6e6254]">스마트폰 카메라로 QR코드를 스캔하세요!</span>
+            <div id="qrcodeBox" class="p-3 bg-white rounded-2xl border border-[#e3dacb] shadow-inner flex items-center justify-center"></div>
+            <div class="text-xs text-[#6e6254]">
+              입장 코드: <strong class="text-lg font-black text-[#2c241e] tracking-widest" id="qrRoomCodeText">0000</strong>
+            </div>
+            <button onclick="copyRoomInviteLink()" class="px-3 py-1.5 rounded-xl bg-[#efe9dd] hover:bg-[#e3dacb] text-xs font-bold text-[#2c241e]">
+              🔗 초대 링크 복사
+            </button>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-[#e3dacb] flex flex-col">
+            <div class="flex items-center justify-between pb-2 border-b border-[#f0eadf]">
+              <span class="font-bold text-sm text-[#2c241e]">참가 학생 목록</span>
+              <span class="px-2 py-0.5 rounded-full bg-[#ffead6] text-[#d95d0b] text-xs font-black" id="lobbyPlayerCount">0명</span>
+            </div>
+            <div id="lobbyPlayerList" class="mt-2.5 flex flex-wrap gap-1.5 max-h-52 overflow-y-auto content-start">
+              <span class="text-xs text-[#8c7f6e]">아직 입장한 학생이 없습니다...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- [2] 실시간 진행 현황 뷰 (라운드 진행 중일 때 표시) -->
+        <div id="dashLiveStatusView" class="hidden space-y-3">
+          <div class="bg-white p-4 rounded-2xl border border-[#e3dacb]">
+            <div class="flex items-center justify-between mb-3">
+              <span class="font-black text-sm text-[#2c241e]">📡 실시간 학생 풀이 현황</span>
+              <span class="text-xs text-[#6e6254]" id="liveCompletionText">완료: 0 / 0명</span>
+            </div>
+            <div id="liveStudentGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
+              <!-- 학생별 진행상태 카드 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- [3] 리더보드 뷰 (라운드 종료 / 제한시간 만료 / 전원 완료 시 표시) -->
+        <div id="dashLeaderboardView" class="hidden space-y-3">
+          <div class="bg-gradient-to-r from-[#fff3d6] to-[#ffe4b5] p-3.5 rounded-2xl border border-[#ffc978] flex items-center justify-between">
+            <div>
+              <span class="text-[11px] font-bold text-[#9c6b30] block" id="lbRoundFinishedLabel">제 1 라운드 종료!</span>
+              <span class="text-sm sm:text-base font-black text-[#2c241e]">
+                방금 전 정답: <strong class="text-xl text-[#d95d0b]" id="lbLastAnswerWord">사과</strong>
+              </span>
+            </div>
+            <span class="text-xs text-[#6e6254] text-right leading-tight">
+              순위 기준: ① 정답 수<br/>② 적은 기회 ③ 적은 힌트
+            </span>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-[#e3dacb] overflow-hidden">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-[#f5efe4] border-b border-[#e3dacb] text-[#5c5042] text-[11px] sm:text-xs">
+                  <th class="py-2.5 px-3 text-center w-16">순위</th>
+                  <th class="py-2.5 px-3">닉네임</th>
+                  <th class="py-2.5 px-2 text-center">정답 수</th>
+                  <th class="py-2.5 px-2 text-center">누적 기회</th>
+                  <th class="py-2.5 px-2 text-center">힌트 사용</th>
+                  <th class="py-2.5 px-3 text-center">이번 라운드</th>
+                </tr>
+              </thead>
+              <tbody id="leaderboardTableBody" class="divide-y divide-[#f0eadf]">
+                <!-- 리더보드 행 동적 렌더링 -->
+              </tbody>
+            </table>
+          </div>
+
+          <p id="studentWaitingNextMsg" class="hidden text-center text-xs sm:text-sm font-bold text-[#9c6b30] py-2 animate-pulse">
+            ⏳ 선생님이 다음 제시어를 입력하고 계십니다. 잠시만 기다려 주세요!
+          </p>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 규칙 안내 모달 ==================== -->
+  <div id="helpModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#fcf9f2] w-full max-w-md max-h-[85dvh] rounded-3xl border border-[#e0d6c5] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 bg-[#f5efe4] border-b border-[#e0d6c5] flex items-center justify-between">
+        <h2 class="font-title text-xl text-[#2c241e]">🥕 쌍근 규칙 및 힌트 안내</h2>
+        <button onclick="closeModal('helpModal')" class="w-8 h-8 rounded-full bg-[#e6dec8] hover:bg-[#d9ceb4] font-bold text-sm">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs sm:text-sm leading-relaxed">
+        <p><strong>7번의 기회</strong> 안에 <strong>2글자 한글 표준어</strong>를 맞히는 게임입니다.</p>
+        <div class="space-y-2">
+          <div class="p-2.5 rounded-xl hint-carrot font-bold">🥕 당근: 해당 자리의 글자와 100% 일치해요!</div>
+          <div class="p-2.5 rounded-xl hint-mushroom font-bold">🍄 버섯: 첫 자음(초성)이 일치하고, 모음·받침 중 1개 이상 일치해요!</div>
+          <div class="p-2.5 rounded-xl hint-garlic font-bold">🧄 마늘: 첫 자음은 다르지만, 자음·모음 중 2개 이상 일치해요!</div>
+          <div class="p-2.5 rounded-xl hint-eggplant font-bold">🍆 가지: 입력한 자음과 모음 중 오직 1개만 일치해요!</div>
+          <div class="p-2.5 rounded-xl hint-banana font-bold">🍌 바나나: 이 자리엔 없지만 반대쪽 글자에 1개 이상 있어요!</div>
+          <div class="p-2.5 rounded-xl hint-apple font-bold">🍎 사과: 정답 두 글자 모두에 일치하는 자모가 전혀 없어요!</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[#fff5e4] border border-[#f2d6a7] text-xs space-y-1">
+          <p class="font-bold text-[#9c6b30]">💡 자모 분해 & 추가 힌트</p>
+          <p>• 겹받침(ㄳ, ㄺ 등)과 이중모음(ㅘ, ㅚ 등)은 2개의 기본 자모로 분리 판정합니다.</p>
+          <p>• 쌍자음(ㄲ, ㄸ, ㅃ, ㅆ, ㅉ)과 ㅐ, ㅒ, ㅔ, ㅖ는 단일 자모로 취급합니다.</p>
+          <p>• 3번째 시도 후 자판의 <strong>🎃 호박</strong>을 누르면 정답 자모 1개를 알려줍니다.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 혼자 연습 결과 모달 ==================== -->
+  <div id="resultModal" class="fixed inset-0 bg-black/55 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#fcf9f2] w-full max-w-sm rounded-3xl border border-[#e0d6c5] shadow-2xl overflow-hidden text-center p-5 space-y-3.5">
+      <div id="resultEmoji" class="text-5xl">🥕🥕</div>
+      <div>
+        <h2 id="resultTitle" class="font-title text-2xl text-[#2c241e]">쌍근 성공!</h2>
+        <p id="resultSubtitle" class="text-xs sm:text-sm text-[#6e6254] mt-0.5">3번 만에 정답을 맞혔어요!</p>
+      </div>
+      <div class="bg-white py-2.5 px-4 rounded-2xl border border-[#e3dacb]">
+        <span class="text-xs text-[#8c7f6e] block">정답 단어</span>
+        <strong id="resultAnswerWord" class="text-2xl font-black tracking-widest text-[#e06d1b]">사과</strong>
+      </div>
+      <div id="resultEmojiGrid" class="bg-[#f5efe4] p-3 rounded-2xl text-lg leading-snug font-mono"></div>
+      <div class="flex gap-2 pt-1">
+        <button onclick="copyResultText()" class="flex-1 py-2.5 rounded-xl bg-[#efe9dd] hover:bg-[#e3dacb] font-bold text-xs sm:text-sm text-[#2c241e]">
+          📋 결과 복사
+        </button>
+        <button onclick="closeModal('resultModal'); startNewGame();" class="flex-1 py-2.5 rounded-xl bg-[#ff8c38] hover:bg-[#e57827] font-bold text-xs sm:text-sm text-white shadow-sm">
+          🔄 다음 문제
+        </button>
+      </div>
+      <p id="copyToast" class="text-xs text-[#e06d1b] font-bold h-4"></p>
+    </div>
+  </div>
+
+  <!-- 실시간 학급 대전 & 게임 전체 로직 -->
+  <script>
+    /**
+     * ============================================================================
+     * 1. Canvas 미리보기 + 다운로드/웹 호스팅 겸용 하이브리드 실시간 동기화 엔진
+     * ============================================================================
+     */
+    const ROOM_TOPIC_PREFIX = 'ssaangn-edu-live-v2/rooms/';
+    let mqttClient = null;
+    let isBrokerConnected = false;
+    let transportMode = 'local'; // 'mqtt' | 'local'
+    let localChannel = null;
+
+    // 기기 고유 식별자 (새로고침해도 유지되도록 sessionStorage 사용)
+    function getOrCreateClientId() {
+      let id = sessionStorage.getItem('ssaangn_client_id');
+      if (!id) {
+        id = 'user_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36);
+        sessionStorage.setItem('ssaangn_client_id', id);
+      }
+      return id;
+    }
+    const MY_CLIENT_ID = getOrCreateClientId();
+
+    function updateServerStatusUI(connected, text) {
+      isBrokerConnected = connected;
+      const badge = document.getElementById('serverConnStatusBadge');
+      if (!badge) return;
+      badge.textContent = text;
+      badge.className = connected
+        ? 'text-[11px] font-bold text-[#2b8a3e]'
+        : 'text-[11px] font-bold text-[#ff8c38]';
+    }
+
+    // Canvas 환경 보안 정책(WebSocket 차단) 감지
+    function isCanvasRestrictedEnv() {
+      try {
+        const host = window.location.hostname || '';
+        const proto = window.location.protocol || '';
+        if (proto === 'blob:' || proto === 'about:' || host.includes('usercontent') || host.includes('webcontainer')) {
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    // 로컬 탭 간 실시간 브로드캐스트 채널 초기화 (Canvas 미리보기에서도 100% 작동)
+    function initLocalRealtimeChannel() {
+      if (typeof BroadcastChannel !== 'undefined' && !localChannel) {
+        localChannel = new BroadcastChannel('ssaangn_edu_local_bus');
+        localChannel.onmessage = (ev) => {
+          if (!ev.data || !ev.data.topic) return;
+          handleIncomingRealtimeMessage(ev.data.topic, ev.data.payload);
+        };
+      }
+      window.addEventListener('storage', (ev) => {
+        if (ev.key && ev.key.startsWith('ssaangn_bus_') && ev.newValue) {
+          try {
+            const parsed = JSON.parse(ev.newValue);
+            handleIncomingRealtimeMessage(parsed.topic, parsed.payload);
+          } catch (e) {}
+        }
+      });
+    }
+
+    function initRealtimeBroker() {
+      initLocalRealtimeChannel();
+
+      return new Promise((resolve) => {
+        // Canvas 미리보기 환경이거나 mqtt 라이브러리가 없으면 보안 에러 없이 로컬 실시간 엔진으로 즉시 활성화
+        if (isCanvasRestrictedEnv() || typeof mqtt === 'undefined') {
+          transportMode = 'local';
+          updateServerStatusUI(true, '● 미리보기/로컬 실시간 모드 준비됨');
+          resolve(true);
+          return;
+        }
+
+        const brokers = [
+          'wss://broker.emqx.io:8084/mqtt',
+          'wss://broker.hivemq.com:8884/mqtt'
+        ];
+        let brokerIdx = 0;
+
+        const fallbackToLocal = () => {
+          transportMode = 'local';
+          updateServerStatusUI(true, '● 로컬 실시간 모드 연결됨');
+          resolve(true);
+        };
+
+        const connectNext = () => {
+          const url = brokers[brokerIdx];
+          updateServerStatusUI(false, '실시간 서버 연결 중...');
+
+          let client = null;
+          try {
+            client = mqtt.connect(url, {
+              clientId: 'ssaangn_' + Math.random().toString(16).slice(2, 10),
+              clean: true,
+              connectTimeout: 4000,
+              reconnectPeriod: 0
+            });
+          } catch (secErr) {
+            // SecurityError 발생 시 즉시 로컬 모드로 안전 전환
+            fallbackToLocal();
+            return;
+          }
+
+          let settled = false;
+
+          client.on('connect', () => {
+            mqttClient = client;
+            transportMode = 'mqtt';
+            updateServerStatusUI(true, '● 클라우드 실시간 서버 연결됨');
+            setupMqttMessageHandler(client);
+            if (!settled) {
+              settled = true;
+              resolve(true);
+            }
+          });
+
+          client.on('error', () => {
+            try { client.end(true); } catch (e) {}
+            if (!settled) {
+              if (brokerIdx < brokers.length - 1) {
+                brokerIdx++;
+                connectNext();
+              } else {
+                settled = true;
+                fallbackToLocal();
+              }
+            }
+          });
+        };
+
+        connectNext();
+      });
+    }
+
+    function publishMessage(topic, payloadObj, retain = false) {
+      // 1) 로컬 상태 저장 및 동일 브라우저 탭 간 즉시 동기화
+      if (retain) {
+        try {
+          if (payloadObj === '') {
+            localStorage.removeItem('ssaangn_retain_' + topic);
+          } else {
+            localStorage.setItem('ssaangn_retain_' + topic, JSON.stringify(payloadObj));
+          }
+        } catch (e) {}
+      }
+      if (localChannel) {
+        try {
+          localChannel.postMessage({ topic, payload: payloadObj });
+        } catch (e) {}
+      }
+
+      // 2) 클라우드 MQTT 연결 시 외부 기기(학생 스마트폰)로도 동시 전송
+      if (transportMode === 'mqtt' && mqttClient && isBrokerConnected) {
+        try {
+          mqttClient.publish(topic, payloadObj === '' ? '' : JSON.stringify(payloadObj), { qos: 1, retain });
+        } catch (e) {}
+      }
+    }
+
+    function handleIncomingRealtimeMessage(topic, data) {
+      if (!classSession.active || !classSession.roomCode) return;
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
+      if (!topic.startsWith(baseTopic)) return;
+      if (!data || typeof data !== 'object') return;
+
+      // 1) 방 상태 동기화
+      if (topic === `${baseTopic}/state`) {
+        if (!data.roomCode) return;
+        classSession.roomData = data;
+        handleRoomStateChange(data);
+      }
+
+      // 2) 학생 개별 상태 업데이트
+      if (topic.startsWith(`${baseTopic}/players/`)) {
+        if (!data.playerId) return;
+        classSession.playersMap[data.playerId] = data;
+        renderClassPlayersAndLeaderboard();
+        if (classSession.role === 'teacher') {
+          checkAutoEndRoundCondition();
+        }
+      }
+    }
+
+    function setupMqttMessageHandler(client) {
+      client.on('message', (topic, messageBuffer) => {
+        let data = null;
+        try {
+          data = JSON.parse(messageBuffer.toString());
+        } catch (e) {
+          return;
+        }
+        handleIncomingRealtimeMessage(topic, data);
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 2. 한글 자모 분해 및 조합 엔진 (원작 쌍근 100% 동일 규칙)
+     * ============================================================================
+     */
+    const CHOSEONG_LIST = [
+      'ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ',
+      'ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'
+    ];
+    const JUNGSEONG_LIST = [
+      'ㅏ','ㅐ','ㅑ','ㅒ','ㅓ','ㅔ','ㅕ','ㅖ','ㅗ','ㅘ',
+      'ㅙ','ㅚ','ㅛ','ㅜ','ㅝ','ㅞ','ㅟ','ㅠ','ㅡ','ㅢ','ㅣ'
+    ];
+    const JONGSEONG_LIST = [
+      '','ㄱ','ㄲ','ㄳ','ㄴ','ㄵ','ㄶ','ㄷ','ㄹ','ㄺ',
+      'ㄻ','ㄼ','ㄽ','ㄾ','ㄿ','ㅀ','ㅁ','ㅂ','ㅄ','ㅅ',
+      'ㅆ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'
+    ];
+
+    const COMPOUND_VOWEL_MAP = {
+      'ㅘ': ['ㅗ', 'ㅏ'], 'ㅙ': ['ㅗ', 'ㅐ'], 'ㅚ': ['ㅗ', 'ㅣ'],
+      'ㅝ': ['ㅜ', 'ㅓ'], 'ㅞ': ['ㅜ', 'ㅔ'], 'ㅟ': ['ㅜ', 'ㅣ'], 'ㅢ': ['ㅡ', 'ㅣ']
+    };
+
+    const COMPOUND_FINAL_MAP = {
+      'ㄳ': ['ㄱ', 'ㅅ'], 'ㄵ': ['ㄴ', 'ㅈ'], 'ㄶ': ['ㄴ', 'ㅎ'],
+      'ㄺ': ['ㄹ', 'ㄱ'], 'ㄻ': ['ㄹ', 'ㅁ'], 'ㄼ': ['ㄹ', 'ㅂ'],
+      'ㄽ': ['ㄹ', 'ㅅ'], 'ㄾ': ['ㄹ', 'ㅌ'], 'ㄿ': ['ㄹ', 'ㅍ'],
+      'ㅀ': ['ㄹ', 'ㅎ'], 'ㅄ': ['ㅂ', 'ㅅ']
+    };
+
+    function analyzeHangulChar(char) {
+      const code = char.charCodeAt(0) - 0xAC00;
+      if (code < 0 || code > 11171) {
+        return { char, cho: '', jungs: [], jongs: [], jamoSet: new Set() };
+      }
+      const choIdx = Math.floor(code / 588);
+      const jungIdx = Math.floor((code % 588) / 28);
+      const jongIdx = code % 28;
+
+      const cho = CHOSEONG_LIST[choIdx];
+      const rawJung = JUNGSEONG_LIST[jungIdx];
+      const rawJong = JONGSEONG_LIST[jongIdx];
+
+      const jungs = COMPOUND_VOWEL_MAP[rawJung] ? [...COMPOUND_VOWEL_MAP[rawJung]] : [rawJung];
+      const jongs = rawJong
+        ? (COMPOUND_FINAL_MAP[rawJong] ? [...COMPOUND_FINAL_MAP[rawJong]] : [rawJong])
+        : [];
+
+      const jamoSet = new Set([cho, ...jungs, ...jongs]);
+      return { char, cho, jungs, jongs, jamoSet };
+    }
+
+    function composeKoreanFromJamos(jamos) {
+      const isConsonant = (c) => CHOSEONG_LIST.includes(c);
+      const isVowel = (c) => JUNGSEONG_LIST.includes(c);
+
+      const combineVowel = (v1, v2) => ({
+        'ㅗㅏ': 'ㅘ', 'ㅗㅐ': 'ㅙ', 'ㅗㅣ': 'ㅚ',
+        'ㅜㅓ': 'ㅝ', 'ㅜㅔ': 'ㅞ', 'ㅜㅣ': 'ㅟ', 'ㅡㅣ': 'ㅢ'
+      }[v1 + v2] || null);
+
+      const combineFinal = (f1, f2) => ({
+        'ㄱㅅ': 'ㄳ', 'ㄴㅈ': 'ㄵ', 'ㄴㅎ': 'ㄶ',
+        'ㄹㄱ': 'ㄺ', 'ㄹㅁ': 'ㄻ', 'ㄹㅂ': 'ㄼ',
+        'ㄹㅅ': 'ㄽ', 'ㄹㅌ': 'ㄾ', 'ㄹㅍ': 'ㄿ',
+        'ㄹㅎ': 'ㅀ', 'ㅂㅅ': 'ㅄ'
+      }[f1 + f2] || null);
+
+      const canBeFinal = (c) => JONGSEONG_LIST.includes(c) && c !== '';
+      const syllables = [];
+      let cur = null;
+
+      for (let i = 0; i < jamos.length; i++) {
+        const ch = jamos[i];
+        if (!cur) {
+          cur = isConsonant(ch) ? { cho: ch, jung: null, jong: null } : { single: ch };
+          continue;
+        }
+        if (cur.single) {
+          cur = isConsonant(ch) ? { cho: ch, jung: null, jong: null } : { single: ch };
+          continue;
+        }
+        if (cur.cho && !cur.jung) {
+          if (isVowel(ch)) cur.jung = ch;
+          else { syllables.push(cur); cur = { cho: ch, jung: null, jong: null }; }
+          continue;
+        }
+        if (cur.cho && cur.jung && !cur.jong) {
+          if (isVowel(ch)) {
+            const mergedV = combineVowel(cur.jung, ch);
+            if (mergedV) cur.jung = mergedV;
+            else { syllables.push(cur); syllables.push({ single: ch }); cur = null; }
+          } else if (isConsonant(ch)) {
+            const nextCh = jamos[i + 1];
+            if (nextCh && isVowel(nextCh)) {
+              syllables.push(cur);
+              cur = { cho: ch, jung: null, jong: null };
+            } else if (canBeFinal(ch)) {
+              cur.jong = ch;
+            } else {
+              syllables.push(cur);
+              cur = { cho: ch, jung: null, jong: null };
+            }
+          }
+          continue;
+        }
+        if (cur.cho && cur.jung && cur.jong) {
+          if (isVowel(ch)) {
+            const splitMap = {
+              'ㄳ': ['ㄱ', 'ㅅ'], 'ㄵ': ['ㄴ', 'ㅈ'], 'ㄶ': ['ㄴ', 'ㅎ'],
+              'ㄺ': ['ㄹ', 'ㄱ'], 'ㄻ': ['ㄹ', 'ㅁ'], 'ㄼ': ['ㄹ', 'ㅂ'],
+              'ㄽ': ['ㄹ', 'ㅅ'], 'ㄾ': ['ㄹ', 'ㅌ'], 'ㄿ': ['ㄹ', 'ㅍ'],
+              'ㅀ': ['ㄹ', 'ㅎ'], 'ㅄ': ['ㅂ', 'ㅅ']
+            };
+            if (splitMap[cur.jong]) {
+              const [keepJong, moveCho] = splitMap[cur.jong];
+              cur.jong = keepJong;
+              syllables.push(cur);
+              cur = { cho: moveCho, jung: ch, jong: null };
+            } else {
+              const moveCho = cur.jong;
+              cur.jong = null;
+              syllables.push(cur);
+              cur = { cho: moveCho, jung: ch, jong: null };
+            }
+          } else if (isConsonant(ch)) {
+            const nextCh = jamos[i + 1];
+            const mergedF = combineFinal(cur.jong, ch);
+            if (mergedF && (!nextCh || !isVowel(nextCh))) cur.jong = mergedF;
+            else { syllables.push(cur); cur = { cho: ch, jung: null, jong: null }; }
+          }
+        }
+      }
+      if (cur) syllables.push(cur);
+
+      return syllables.map(s => {
+        if (s.single) return s.single;
+        if (!s.jung) return s.cho;
+        const cIdx = CHOSEONG_LIST.indexOf(s.cho);
+        const jIdx = JUNGSEONG_LIST.indexOf(s.jung);
+        const fIdx = s.jong ? JONGSEONG_LIST.indexOf(s.jong) : 0;
+        return String.fromCharCode(0xAC00 + cIdx * 588 + jIdx * 28 + fIdx);
+      }).join('');
+    }
+
+    /**
+     * ============================================================================
+     * 3. 중학교 2학년 맞춤 표준 2음절 단어장 & 국립국어원 표준국어대사전 DB 연동
+     * ============================================================================
+     */
+    const ANSWER_WORDS = [
+      "학교","학생","선생","교실","칠판","분필","책상","의자","공책","연필","필통","가방","교복","급식","방학","숙제","시험","성적","문제",
+      "정답","오답","국어","수학","영어","과학","사회","역사","미술","음악","체육","도덕","기술","가정","한문","독서","토론","발표","실험","관찰",
+      "탐구","연습","복습","예습","질문","대답","설명","이해","기억","생각","상상","지식","지혜","실력","노력","목표","계획","성공","실패","도전",
+      "규칙","질서","약속","예절","배려","존중","우정","친구","선배","후배","소풍","축제","졸업","입학","학년","학기","하늘","구름","바람","햇빛",
+      "햇살","달빛","별빛","노을","새벽","아침","점심","저녁","안개","이슬","서리","우박","폭염","한파","더위","추위","장마","가뭄","홍수","태풍",
+      "지진","화산","온천","폭포","계곡","절벽","동굴","평야","초원","사막","밀림","갯벌","모래","자갈","바위","산맥","고개","언덕","숲속","나무",
+      "잎새","뿌리","줄기","열매","씨앗","꽃잎","잔디","바다","파도","해변","항구","등대","반도","강물","호수","연못","시내","개울","우주","지구",
+      "태양","달님","은하","혜성","위성","기후","계절","봄날","여름","가을","겨울","날씨","토끼","거북","고래","상어","물개","펭귄","까치","참새",
+      "제비","갈매기","백로","황새","타조","공작","사자","표범","치타","늑대","여우","수달","하마","기린","낙타","사슴","노루","판다","박쥐","거미",
+      "나비","꿀벌","개미","매미","오징어","문어","낙지","새우","꽃게","조개","전복","소라","미역","멸치","갈치","참치","연어","붕어","잉어","장어",
+      "복어","벚꽃","장미","국화","연꽃","버섯","이끼","갈대","억새","수박","딸기","포도","사과","자두","살구","참외","멜론","키위","망고","레몬",
+      "자몽","석류","대추","호두","땅콩","감자","배추","상추","당근","양파","마늘","생강","오이","호박","가지","피망","고추","연근","우엉","밥상",
+      "반찬","국물","김치","된장","간장","소금","설탕","식초","떡국","만두","라면","국수","냉면","우동","짬뽕","김밥","갈비","치킨","피자","토스트",
+      "도넛","쿠키","과자","사탕","젤리","빙수","푸딩","와플","우유","두유","주스","커피","녹차","홍차","식혜","꿀물","생수","얼음","냄비","도마",
+      "칼날","가위","국자","주걱","접시","그릇","수저","쟁반","행주","세제","비누","치약","칫솔","수건","거울","빗질","휴지","이불","베개","담요",
+      "침대","소파","옷장","서랍","거실","안방","부엌","현관","옥상","지하","계단","복도","창문","커튼","열쇠","우산","양산","모자","장갑","양말",
+      "신발","구두","장화","안경","시계","지갑","배낭","단추","사랑","행복","기쁨","슬픔","분노","공포","놀람","불안","초조","긴장","안도","평온",
+      "설렘","희망","절망","기대","실망","만족","후회","미련","고독","창피","억울","서운","감사","미안","죄송","용서","화해","신뢰","믿음","의심",
+      "정직","성실","겸손","용기","열정","끈기","인내","양심","정의","평화","자유","평등","책임","의무","권리","존경","효도","가족","부모","형제",
+      "자매","남매","언니","오빠","누나","동생","이모","삼촌","고모","사촌","조카","이웃","손님","주인","어른","아이","청년","소년","소녀","사람",
+      "나라","국민","국가","정부","국회","법원","경찰","의사","약사","가수","배우","화가","작가","기자","도시","시골","마을","고향","서울","부산",
+      "인천","대구","대전","광주","울산","제주","강원","경기","충청","전라","경상","세계","여행","관광","지도","여권","공항","기차","버스","택시",
+      "선박","항해","도로","육교","터널","다리","병원","약국","은행","시장","마트","서점","공원","캠핑","등산","산책","축구","야구","농구","배구",
+      "탁구","수영","스키","썰매","바둑","장기","체스","퍼즐","퀴즈","게임","영화","만화","소설","동화","시집","신문","잡지","방송","뉴스","광고",
+      "사진","앨범","그림","조각","기타","드럼","노래","합창","연주","연극","무대","관객","박수","환호","선물","편지","엽서","일기","달력","생일",
+      "추석","설날","단오","동지","소원","행운","기적","비밀","보물","모험","전설","신화","미래","과거","현재","시간","세월","순간","하루","오늘",
+      "내일","어제","주말","평일","휴일","연휴","출발","도착","시작","과정","결과","변화","발전"
+    ].filter(w => w.length === 2);
+
+    const VALID_WORD_SET = new Set(ANSWER_WORDS);
+
+    async function loadExtendedKoreanDictionary() {
+      const badge = document.getElementById('dictStatusBadge');
+      badge.textContent = `표준국어대사전 DB 로딩 중...`;
+
+      const extractHangul2Words = (rawText) => {
+        const matches = rawText.match(/[가-힣]{2,}/g);
+        if (!matches) return;
+        for (const w of matches) {
+          if (w.length === 2) VALID_WORD_SET.add(w);
+        }
+      };
+
+      const dictSources = [
+        'https://cdn.jsdelivr.net/npm/pd-korean-noun-list-for-wordles@0.4.0/src/AllNouns.min.js',
+        'https://cdn.jsdelivr.net/npm/pd-korean-noun-list-for-wordles@0.4.0/src/CommonNouns.min.js',
+        'https://raw.githubusercontent.com/korean-word-game/db/master/ko-KR/kr_korean.csv'
+      ];
+
+      let loadedSuccess = false;
+      for (const url of dictSources) {
+        try {
+          const resp = await fetch(url, { cache: 'force-cache' });
+          if (!resp.ok) continue;
+          const text = await resp.text();
+          extractHangul2Words(text);
+          if (VALID_WORD_SET.size > 5000) {
+            loadedSuccess = true;
+            badge.textContent = `표준국어대사전 (${VALID_WORD_SET.size.toLocaleString()}단어) 연결됨`;
+          }
+        } catch (e) {}
+      }
+
+      if (!loadedSuccess) {
+        badge.textContent = `중2 맞춤 내장 사전 (${VALID_WORD_SET.size.toLocaleString()}단어) 활성`;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 4. 게임 상태 변수 (혼자 연습 + 학급 실시간 대전 통합)
+     * ============================================================================
+     */
+    const MAX_ATTEMPTS = 7;
+    const ROUND_DURATION_SEC = 180; // 제한시간 3분 (180초)
+
+    let targetWord = "";
+    let targetAnalyzed = [];
+    let currentRow = 0;
+    let currentJamos = [];
+    let boardState = [];
+    let isGameOver = false;
+    let pumpkinUsed = false;
+    let kiwiTriggered = false;
+    let streak = 0;
+    let keyStates = {};
+
+    // 학급 대전 세션 상태
+    let classSession = {
+      active: false,
+      role: null,        // 'teacher' | 'student'
+      roomCode: null,
+      playerId: null,
+      nickname: '',
+      roomData: null,
+      playersMap: {},
+      lastPlayedRound: 0,
+      timerInterval: null,
+      autoFinishLock: false,
+      heartbeatInterval: null
+    };
+
+    const KEYBOARD_ROWS = [
+      ['ㅃ', 'ㅉ', 'ㄸ', 'ㄲ', 'ㅆ', '🎃', 'ㅒ', 'ㅖ', '⌫'],
+      ['ㅂ', 'ㅈ', 'ㄷ', 'ㄱ', 'ㅅ', 'ㅛ', 'ㅕ', 'ㅑ', 'ㅐ', 'ㅔ'],
+      ['ㅁ', 'ㄴ', 'ㅇ', 'ㄹ', 'ㅎ', 'ㅗ', 'ㅓ', 'ㅏ', 'ㅣ'],
+      ['ㅋ', 'ㅌ', 'ㅊ', 'ㅍ', 'ㅠ', 'ㅜ', 'ㅡ', '⏎']
+    ];
+
+    /**
+     * ============================================================================
+     * 5. 학급 온라인 대전 핵심 로직 (방 생성, QR, 입장, 카운트다운, 리더보드)
+     * ============================================================================
+     */
+    window.openClassLobbyModal = function() {
+      if (classSession.active) {
+        openCurrentClassView();
+        return;
+      }
+      document.getElementById('lobbyFeedback').textContent = '';
+      openModal('classLobbyModal');
+    };
+
+    window.openCurrentClassView = function() {
+      if (!classSession.active) return;
+      openModal('classDashboardModal');
+    };
+
+    // URL 파라미터에 ?room=1234 가 있으면 학생 입장 모달을 자동으로 띄움
+    function checkRoomJoinParam() {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      if (roomParam && /^\d{4}$/.test(roomParam)) {
+        document.getElementById('joinRoomCodeInput').value = roomParam;
+        openModal('classLobbyModal');
+        setTimeout(() => document.getElementById('studentNicknameInput').focus(), 150);
+      }
+    }
+
+    // [교사] 4자리 방 개설 및 QR코드 생성
+    window.createClassAsTeacher = async function() {
+      if (!isBrokerConnected) {
+        await initRealtimeBroker();
+      }
+
+      const roomCode = String(Math.floor(1000 + Math.random() * 9000));
+      const initialRoomState = {
+        roomCode,
+        teacherId: MY_CLIENT_ID,
+        status: 'lobby', // 'lobby' | 'playing' | 'leaderboard'
+        round: 0,
+        currentWord: '',
+        lastAnswerWord: '',
+        roundStartAtMs: 0,
+        roundDurationSec: ROUND_DURATION_SEC,
+        updatedAt: Date.now()
+      };
+
+      classSession.active = true;
+      classSession.role = 'teacher';
+      classSession.roomCode = roomCode;
+      classSession.playerId = MY_CLIENT_ID;
+      classSession.nickname = '선생님';
+      classSession.roomData = initialRoomState;
+      classSession.playersMap = {};
+
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${roomCode}`;
+      if (transportMode === 'mqtt' && mqttClient) {
+        mqttClient.subscribe(`${baseTopic}/#`, { qos: 1 });
+      }
+      publishMessage(`${baseTopic}/state`, initialRoomState, true);
+
+      closeModal('classLobbyModal');
+      setupClassUIForRole();
+      renderRoomQRCode(roomCode);
+      handleRoomStateChange(initialRoomState);
+    };
+
+    // [학생] 방 번호 + 닉네임으로 입장
+    window.joinClassAsStudent = async function() {
+      const code = document.getElementById('joinRoomCodeInput').value.trim();
+      const nick = document.getElementById('studentNicknameInput').value.trim();
+      const feedback = document.getElementById('lobbyFeedback');
+
+      if (!/^\d{4}$/.test(code)) {
+        feedback.textContent = '4자리 방 번호를 정확히 입력해 주세요.';
+        return;
+      }
+      if (!nick || nick.length < 1) {
+        feedback.textContent = '사용할 닉네임을 입력해 주세요.';
+        return;
+      }
+      if (!isBrokerConnected) {
+        await initRealtimeBroker();
+      }
+
+      feedback.textContent = '방 정보를 확인하는 중...';
+
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${code}`;
+      let foundRoom = false;
+
+      // 1) 로컬 저장소(동일 브라우저/미리보기 탭)에서 먼저 확인
+      try {
+        const localSaved = localStorage.getItem('ssaangn_retain_' + `${baseTopic}/state`);
+        if (localSaved) {
+          const parsed = JSON.parse(localSaved);
+          if (parsed && parsed.roomCode === code) {
+            foundRoom = true;
+            classSession.roomData = parsed;
+          }
+        }
+      } catch (e) {}
+
+      const finalizeJoin = () => {
+        if (!foundRoom) {
+          if (transportMode === 'mqtt' && mqttClient) {
+            mqttClient.unsubscribe(`${baseTopic}/#`);
+          }
+          feedback.textContent = '존재하지 않는 방 번호이거나 아직 개설되지 않은 방입니다!';
+          return;
+        }
+
+        feedback.textContent = '';
+        classSession.active = true;
+        classSession.role = 'student';
+        classSession.roomCode = code;
+        classSession.playerId = MY_CLIENT_ID;
+        classSession.nickname = nick;
+
+        const myInitialPlayer = {
+          playerId: MY_CLIENT_ID,
+          nickname: nick,
+          totalCorrect: 0,
+          totalAttempts: 0,
+          totalHints: 0,
+          roundNumber: classSession.roomData?.round || 0,
+          roundStatus: 'waiting',
+          roundAttempts: 0,
+          roundHints: 0,
+          joinedAt: Date.now()
+        };
+
+        classSession.playersMap[MY_CLIENT_ID] = myInitialPlayer;
+        publishMessage(`${baseTopic}/players/${MY_CLIENT_ID}`, myInitialPlayer, true);
+
+        closeModal('classLobbyModal');
+        setupClassUIForRole();
+        renderRoomQRCode(code);
+        handleRoomStateChange(classSession.roomData);
+      };
+
+      if (foundRoom || transportMode !== 'mqtt' || !mqttClient) {
+        finalizeJoin();
+        return;
+      }
+
+      // 2) 클라우드 MQTT 브로커에서 방 상태 수신 대기
+      const verifyListener = (topic, msgBuf) => {
+        if (topic === `${baseTopic}/state`) {
+          try {
+            const parsed = JSON.parse(msgBuf.toString());
+            if (parsed && parsed.roomCode === code) {
+              foundRoom = true;
+              classSession.roomData = parsed;
+            }
+          } catch (e) {}
+        }
+      };
+
+      mqttClient.on('message', verifyListener);
+      mqttClient.subscribe(`${baseTopic}/#`, { qos: 1 });
+
+      setTimeout(() => {
+        mqttClient.removeListener('message', verifyListener);
+        finalizeJoin();
+      }, 900);
+    };
+
+    function setupClassUIForRole() {
+      document.getElementById('liveClassBar').classList.remove('hidden');
+      document.getElementById('liveRoomCodeBadge').textContent = `방 #${classSession.roomCode}`;
+      document.getElementById('liveRoleLabel').textContent = classSession.role === 'teacher'
+        ? '👩‍🏫 선생님 (진행자)'
+        : `🎒 ${classSession.nickname}`;
+
+      document.getElementById('soloNewGameBtn').classList.add('hidden');
+      document.getElementById('leaveRoomBtn').classList.remove('hidden');
+      document.getElementById('soloStreakBox').classList.add('hidden');
+
+      document.getElementById('dashRoomCode').textContent = `방 #${classSession.roomCode}`;
+      document.getElementById('qrRoomCodeText').textContent = classSession.roomCode;
+
+      if (classSession.role === 'teacher') {
+        document.getElementById('teacherControlPanel').classList.remove('hidden');
+        document.getElementById('dashMinimizeBtn').classList.add('hidden');
+        openModal('classDashboardModal');
+      } else {
+        document.getElementById('teacherControlPanel').classList.add('hidden');
+        document.getElementById('dashMinimizeBtn').classList.remove('hidden');
+        openModal('classDashboardModal');
+      }
+    }
+
+    function renderRoomQRCode(roomCode) {
+      const box = document.getElementById('qrcodeBox');
+      box.innerHTML = '';
+      const baseUrl = window.location.href.split('?')[0];
+      const joinUrl = `${baseUrl}?room=${roomCode}`;
+      try {
+        new QRCode(box, {
+          text: joinUrl,
+          width: 148,
+          height: 148,
+          colorDark: "#2c241e",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } catch (e) {
+        box.innerHTML = `<span class="text-xs text-[#6e6254]">방 코드: ${roomCode}</span>`;
+      }
+    }
+
+    window.copyRoomInviteLink = function() {
+      const baseUrl = window.location.href.split('?')[0];
+      const joinUrl = `${baseUrl}?room=${classSession.roomCode}`;
+      copyToClipboardFallback(joinUrl);
+      setNpcSpeech('🔗', '초대 링크 복사 완료', `방 번호 [${classSession.roomCode}] 초대 주소가 클립보드에 복사되었습니다!`);
+    };
+
+    // 방 상태('lobby' | 'playing' | 'leaderboard') 변경 시 화면 전환 처리
+    function handleRoomStateChange(roomData) {
+      const roundNum = roomData.round || 0;
+      document.getElementById('liveRoundBadge').textContent = roundNum > 0 ? `${roundNum}라운드` : '대기 중';
+
+      if (roomData.status === 'lobby') {
+        stopRoundTimer();
+        document.getElementById('dashHeaderTitle').textContent = '학급 대전 대기실';
+        document.getElementById('dashHeaderSub').textContent = '학생들이 QR코드로 입장하고 있습니다';
+        document.getElementById('dashLobbyView').classList.remove('hidden');
+        document.getElementById('dashLiveStatusView').classList.add('hidden');
+        document.getElementById('dashLeaderboardView').classList.add('hidden');
+
+        if (classSession.role === 'teacher') {
+          document.getElementById('teacherRoundInfo').textContent = '대기실 (1라운드 준비)';
+          document.getElementById('teacherInputRow').classList.remove('hidden');
+          document.getElementById('teacherPlayingRow').classList.add('hidden');
+          document.getElementById('teacherPlayingRow').classList.remove('flex');
+        }
+        renderClassPlayersAndLeaderboard();
+        openModal('classDashboardModal');
+      }
+
+      if (roomData.status === 'playing') {
+        classSession.autoFinishLock = false;
+        document.getElementById('dashHeaderTitle').textContent = `제 ${roundNum} 라운드 진행 중`;
+        document.getElementById('dashHeaderSub').textContent = '제한시간 3분 안에 2글자 정답을 맞히세요!';
+        document.getElementById('dashLobbyView').classList.add('hidden');
+        document.getElementById('dashLiveStatusView').classList.remove('hidden');
+        document.getElementById('dashLeaderboardView').classList.add('hidden');
+
+        startRoundCountdownTimer(roomData.roundStartAtMs, roomData.roundDurationSec || ROUND_DURATION_SEC);
+
+        if (classSession.role === 'teacher') {
+          document.getElementById('teacherRoundInfo').textContent = `${roundNum}라운드 진행 중`;
+          document.getElementById('teacherInputRow').classList.add('hidden');
+          document.getElementById('teacherPlayingRow').classList.remove('hidden');
+          document.getElementById('teacherPlayingRow').classList.add('flex');
+          document.getElementById('teacherActiveWordDisplay').textContent = roomData.currentWord;
+          renderClassPlayersAndLeaderboard();
+          openModal('classDashboardModal');
+        } else {
+          // 학생: 새 라운드가 시작되면 3-2-1 카운트다운 후 보드 초기화 및 게임 시작
+          if (classSession.lastPlayedRound !== roundNum) {
+            classSession.lastPlayedRound = roundNum;
+            launchStudentRoundWithCountdown(roundNum, roomData.currentWord);
+          }
+        }
+      }
+
+      if (roomData.status === 'leaderboard') {
+        stopRoundTimer();
+        document.getElementById('dashHeaderTitle').textContent = `🏆 제 ${roundNum} 라운드 리더보드`;
+        document.getElementById('dashHeaderSub').textContent = '순위: 정답 수 → 적은 기회 → 적은 힌트 순';
+        document.getElementById('dashLobbyView').classList.add('hidden');
+        document.getElementById('dashLiveStatusView').classList.add('hidden');
+        document.getElementById('dashLeaderboardView').classList.remove('hidden');
+
+        document.getElementById('lbRoundFinishedLabel').textContent = `제 ${roundNum} 라운드 종료!`;
+        document.getElementById('lbLastAnswerWord').textContent = roomData.lastAnswerWord || roomData.currentWord || '-';
+
+        if (classSession.role === 'teacher') {
+          document.getElementById('teacherControlTitle').textContent = '👩‍🏫 다음 제시어 입력 및 새 라운드 시작';
+          document.getElementById('teacherRoundInfo').textContent = `${roundNum}라운드 완료 → ${roundNum + 1}라운드 준비`;
+          document.getElementById('teacherInputRow').classList.remove('hidden');
+          document.getElementById('teacherPlayingRow').classList.add('hidden');
+          document.getElementById('teacherPlayingRow').classList.remove('flex');
+          document.getElementById('studentWaitingNextMsg').classList.add('hidden');
+        } else {
+          document.getElementById('studentWaitingNextMsg').classList.remove('hidden');
+        }
+
+        renderClassPlayersAndLeaderboard();
+        openModal('classDashboardModal');
+      }
+    }
+
+    // 학생 화면: 3 → 2 → 1 카운트다운 후 쌍근 라운드 시작
+    function launchStudentRoundWithCountdown(roundNum, word) {
+      closeModal('classDashboardModal');
+      closeModal('resultModal');
+
+      const overlay = document.getElementById('countdownOverlay');
+      const numEl = document.getElementById('countdownNumber');
+      document.getElementById('countdownRoundLabel').textContent = `제 ${roundNum} 라운드 시작!`;
+
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+
+      let count = 3;
+      numEl.textContent = String(count);
+      numEl.classList.remove('countdown-num');
+      void numEl.offsetWidth;
+      numEl.classList.add('countdown-num');
+
+      // 학생 상태 'playing'으로 갱신
+      syncStudentRoundProgress('playing', 0, false);
+
+      const stepInterval = setInterval(() => {
+        count--;
+        if (count > 0) {
+          numEl.textContent = String(count);
+          numEl.classList.remove('countdown-num');
+          void numEl.offsetWidth;
+          numEl.classList.add('countdown-num');
+        } else {
+          clearInterval(stepInterval);
+          overlay.classList.add('hidden');
+          overlay.classList.remove('flex');
+          startNewGame(word, true);
+          setNpcSpeech('🔥', `제 ${roundNum} 라운드 시작!`, '제한시간 3분! 가장 적은 기회와 힌트로 정답을 맞혀보세요!');
+        }
+      }, 850);
+    }
+
+    // 3분(180초) 제한시간 타이머 가동
+    function startRoundCountdownTimer(startAtMs, durationSec) {
+      stopRoundTimer();
+      document.getElementById('dashTimerBadge').classList.remove('hidden');
+
+      const updateTick = () => {
+        const elapsedSec = Math.floor((Date.now() - startAtMs) / 1000);
+        const remain = Math.max(0, durationSec - elapsedSec);
+        const mm = String(Math.floor(remain / 60)).padStart(2, '0');
+        const ss = String(remain % 60).padStart(2, '0');
+        const formatted = `${mm}:${ss}`;
+
+        document.getElementById('liveTimerText').textContent = formatted;
+        document.getElementById('dashTimerBadge').textContent = `⏱️ ${formatted}`;
+
+        if (remain <= 30) {
+          document.getElementById('liveTimerBox').classList.add('text-[#ff6b6b]');
+        } else {
+          document.getElementById('liveTimerBox').classList.remove('text-[#ff6b6b]');
+        }
+
+        // 제한시간 0초 도달 시 라운드 자동 종료 및 리더보드 전환
+        if (remain <= 0) {
+          stopRoundTimer();
+          triggerRoundCompletionToLeaderboard();
+        }
+      };
+
+      updateTick();
+      classSession.timerInterval = setInterval(updateTick, 500);
+    }
+
+    function stopRoundTimer() {
+      if (classSession.timerInterval) {
+        clearInterval(classSession.timerInterval);
+        classSession.timerInterval = null;
+      }
+    }
+
+    // 교사: 추천 단어 뽑기
+    window.pickRandomTeacherWord = function() {
+      const w = ANSWER_WORDS[Math.floor(Math.random() * ANSWER_WORDS.length)];
+      document.getElementById('teacherPromptWordInput').value = w;
+    };
+
+    // 교사: 제시어 입력 후 라운드 시작
+    window.teacherStartRound = function() {
+      if (classSession.role !== 'teacher' || !classSession.roomCode) return;
+      const input = document.getElementById('teacherPromptWordInput');
+      const feedback = document.getElementById('teacherControlFeedback');
+      const word = input.value.trim();
+
+      if (word.length !== 2 || !/^[가-힣]{2}$/.test(word)) {
+        feedback.textContent = '완성된 한글 2글자 제시어를 정확히 입력해 주세요! (예: 광합, 우정)';
+        return;
+      }
+
+      const players = Object.values(classSession.playersMap);
+      if (players.length === 0) {
+        feedback.textContent = '최소 1명 이상의 학생이 방에 입장해야 시작할 수 있습니다!';
+        return;
+      }
+
+      feedback.textContent = '';
+      const nextRound = (classSession.roomData?.round || 0) + 1;
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
+
+      // 모든 참가 학생의 라운드 진행 상태 초기화 후 전파
+      players.forEach(p => {
+        const resetPlayer = {
+          ...p,
+          roundNumber: nextRound,
+          roundStatus: 'playing',
+          roundAttempts: 0,
+          roundHints: 0
+        };
+        classSession.playersMap[p.playerId] = resetPlayer;
+        publishMessage(`${baseTopic}/players/${p.playerId}`, resetPlayer, true);
+      });
+
+      // 방 상태를 'playing'으로 변경 (모든 학생 기기에서 3-2-1 카운트다운 즉시 발동)
+      const nextRoomState = {
+        ...classSession.roomData,
+        status: 'playing',
+        round: nextRound,
+        currentWord: word,
+        roundStartAtMs: Date.now(),
+        roundDurationSec: ROUND_DURATION_SEC
+      };
+      classSession.roomData = nextRoomState;
+      publishMessage(`${baseTopic}/state`, nextRoomState, true);
+      handleRoomStateChange(nextRoomState);
+
+      input.value = '';
+    };
+
+    // 교사: 수동 강제 종료
+    window.teacherForceEndRound = function() {
+      triggerRoundCompletionToLeaderboard();
+    };
+
+    // 모든 학생이 종료되었는지 실시간 감지
+    function checkAutoEndRoundCondition() {
+      if (!classSession.active || !classSession.roomData) return;
+      if (classSession.roomData.status !== 'playing') return;
+
+      const currentRound = classSession.roomData.round;
+      const players = Object.values(classSession.playersMap);
+      if (players.length === 0) return;
+
+      const allFinished = players.every(p =>
+        p.roundNumber === currentRound && (p.roundStatus === 'solved' || p.roundStatus === 'failed')
+      );
+
+      if (allFinished) {
+        triggerRoundCompletionToLeaderboard();
+      }
+    }
+
+    // 라운드 종료 -> 리더보드 화면으로 전환
+    function triggerRoundCompletionToLeaderboard() {
+      if (!classSession.active || !classSession.roomData) return;
+      if (classSession.roomData.status !== 'playing') return;
+      if (classSession.autoFinishLock) return;
+      classSession.autoFinishLock = true;
+
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
+      const lbRoomState = {
+        ...classSession.roomData,
+        status: 'leaderboard',
+        lastAnswerWord: classSession.roomData.currentWord
+      };
+
+      classSession.roomData = lbRoomState;
+      publishMessage(`${baseTopic}/state`, lbRoomState, true);
+      handleRoomStateChange(lbRoomState);
+    }
+
+    // 학생 진행 상태 및 누적 점수 실시간 동기화
+    function syncStudentRoundProgress(status, attempts, usedHint, isFinalWin = false, isFinalFail = false) {
+      if (!classSession.active || classSession.role !== 'student') return;
+
+      const prev = classSession.playersMap[classSession.playerId] || {
+        playerId: classSession.playerId,
+        nickname: classSession.nickname,
+        totalCorrect: 0,
+        totalAttempts: 0,
+        totalHints: 0
+      };
+
+      const updatedPlayer = {
+        ...prev,
+        roundNumber: classSession.roomData?.round || 1,
+        roundStatus: status,
+        roundAttempts: attempts,
+        roundHints: usedHint ? 1 : 0
+      };
+
+      if (isFinalWin) {
+        updatedPlayer.totalCorrect = (prev.totalCorrect || 0) + 1;
+        updatedPlayer.totalAttempts = (prev.totalAttempts || 0) + attempts;
+        updatedPlayer.totalHints = (prev.totalHints || 0) + (usedHint ? 1 : 0);
+      } else if (isFinalFail) {
+        updatedPlayer.totalCorrect = (prev.totalCorrect || 0);
+        updatedPlayer.totalAttempts = (prev.totalAttempts || 0) + MAX_ATTEMPTS;
+        updatedPlayer.totalHints = (prev.totalHints || 0) + (usedHint ? 1 : 0);
+      }
+
+      classSession.playersMap[classSession.playerId] = updatedPlayer;
+      const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
+      publishMessage(`${baseTopic}/players/${classSession.playerId}`, updatedPlayer, true);
+    }
+
+    // 대기실 명단, 실시간 현황, 리더보드(공동 등수 로직 포함) 렌더링
+    function renderClassPlayersAndLeaderboard() {
+      const players = Object.values(classSession.playersMap);
+
+      // 1) 대기실 학생 배지 목록
+      document.getElementById('lobbyPlayerCount').textContent = `${players.length}명`;
+      const lobbyList = document.getElementById('lobbyPlayerList');
+      if (players.length === 0) {
+        lobbyList.innerHTML = `<span class="text-xs text-[#8c7f6e]">아직 입장한 학생이 없습니다...</span>`;
+      } else {
+        lobbyList.innerHTML = players.map(p => `
+          <span class="px-2.5 py-1 rounded-xl bg-[#f5efe4] border border-[#e0d6c5] text-xs font-bold text-[#2c241e]">
+            🎒 ${escapeHtml(p.nickname)}
+          </span>
+        `).join('');
+      }
+
+      // 2) 실시간 진행 현황 카드
+      const doneCount = players.filter(p => p.roundStatus === 'solved' || p.roundStatus === 'failed').length;
+      document.getElementById('liveCompletionText').textContent = `완료: ${doneCount} / ${players.length}명`;
+      document.getElementById('teacherProgressSummary').textContent = `(${doneCount}/${players.length}명 완료)`;
+
+      const liveGrid = document.getElementById('liveStudentGrid');
+      liveGrid.innerHTML = players.map(p => {
+        let statusBadge = `<span class="px-2 py-0.5 rounded-full bg-[#fff3d6] text-[#d95d0b] font-bold">풀이 중 (${p.roundAttempts || 0}/7)</span>`;
+        if (p.roundStatus === 'solved') {
+          statusBadge = `<span class="px-2 py-0.5 rounded-full bg-[#d3f9d8] text-[#2b8a3e] font-black">🥕 정답! (${p.roundAttempts}회)</span>`;
+        } else if (p.roundStatus === 'failed') {
+          statusBadge = `<span class="px-2 py-0.5 rounded-full bg-[#ffe3e3] text-[#c92a2a] font-bold">🐯 7회 소진</span>`;
+        }
+        return `
+          <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[#fcf9f2] border border-[#e6dec8] text-xs">
+            <span class="font-bold text-[#2c241e]">${escapeHtml(p.nickname)}</span>
+            ${statusBadge}
+          </div>
+        `;
+      }).join('');
+
+      // 3) 리더보드 순위 정렬 및 공동 등수 부여
+      // 기준: 1. 정답 수(내림차순) -> 2. 누적 사용 기회(오름차순) -> 3. 누적 힌트 사용 횟수(오름차순)
+      const sorted = [...players].sort((a, b) => {
+        const corrA = a.totalCorrect || 0;
+        const corrB = b.totalCorrect || 0;
+        if (corrB !== corrA) return corrB - corrA;
+
+        const attA = a.totalAttempts || 0;
+        const attB = b.totalAttempts || 0;
+        if (attA !== attB) return attA - attB;
+
+        const hintA = a.totalHints || 0;
+        const hintB = b.totalHints || 0;
+        return hintA - hintB;
+      });
+
+      const tbody = document.getElementById('leaderboardTableBody');
+      let currentRank = 1;
+
+      tbody.innerHTML = sorted.map((p, idx) => {
+        if (idx > 0) {
+          const prev = sorted[idx - 1];
+          const isTie =
+            (p.totalCorrect || 0) === (prev.totalCorrect || 0) &&
+            (p.totalAttempts || 0) === (prev.totalAttempts || 0) &&
+            (p.totalHints || 0) === (prev.totalHints || 0);
+          if (!isTie) {
+            currentRank = idx + 1;
+          }
+        }
+
+        let rankDisplay = `<span class="font-black text-[#2c241e]">${currentRank}위</span>`;
+        if (currentRank === 1) rankDisplay = `<span class="text-base font-black text-[#d95d0b]">🥇 1위</span>`;
+        else if (currentRank === 2) rankDisplay = `<span class="text-sm font-black text-[#495057]">🥈 2위</span>`;
+        else if (currentRank === 3) rankDisplay = `<span class="text-sm font-black text-[#a66321]">🥉 3위</span>`;
+
+        let roundResultText = `<span class="text-[#8c7f6e]">시간 초과</span>`;
+        if (p.roundStatus === 'solved') {
+          roundResultText = `<span class="text-[#2b8a3e] font-bold">🥕 ${p.roundAttempts}회 성공</span>`;
+        } else if (p.roundStatus === 'failed') {
+          roundResultText = `<span class="text-[#c92a2a] font-bold">🐯 실패 (7회)</span>`;
+        }
+
+        const isMe = (p.playerId === classSession.playerId);
+
+        return `
+          <tr class="${isMe ? 'bg-[#fff8eb]' : 'bg-white'}">
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">${rankDisplay}</td>
+            <td class="py-2.5 px-3 font-bold text-[#2c241e]">
+              ${escapeHtml(p.nickname)} ${isMe ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#ff8c38] text-white ml-1">나</span>' : ''}
+            </td>
+            <td class="py-2.5 px-2 text-center font-black text-[#d95d0b]">${p.totalCorrect || 0}개</td>
+            <td class="py-2.5 px-2 text-center font-bold text-[#2c241e]">${p.totalAttempts || 0}회</td>
+            <td class="py-2.5 px-2 text-center font-medium text-[#5c5042]">${p.totalHints || 0}회</td>
+            <td class="py-2.5 px-3 text-center text-[11px] whitespace-nowrap">${roundResultText}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.leaveClassRoom = function() {
+      stopRoundTimer();
+      if (classSession.roomCode) {
+        const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
+        // 교사가 나가면 방 retained 메시지 정리
+        if (classSession.role === 'teacher') {
+          publishMessage(`${baseTopic}/state`, '', true);
+        }
+        if (transportMode === 'mqtt' && mqttClient) {
+          mqttClient.unsubscribe(`${baseTopic}/#`);
+        }
+      }
+
+      classSession = {
+        active: false, role: null, roomCode: null, playerId: null, nickname: '',
+        roomData: null, playersMap: {},
+        lastPlayedRound: 0, timerInterval: null, autoFinishLock: false, heartbeatInterval: null
+      };
+
+      document.getElementById('liveClassBar').classList.add('hidden');
+      document.getElementById('soloNewGameBtn').classList.remove('hidden');
+      document.getElementById('leaveRoomBtn').classList.add('hidden');
+      document.getElementById('soloStreakBox').classList.remove('hidden');
+      closeModal('classDashboardModal');
+      startNewGame();
+    };
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    /**
+     * ============================================================================
+     * 6. 핵심 쌍근 플레이 로직 (새 게임, 채소 판정, 자판 추론, 호박/다래 힌트)
+     * ============================================================================
+     */
+    window.startNewGame = function(forcedWord = null, isClassRound = false) {
+      if (forcedWord) {
+        targetWord = forcedWord;
+        VALID_WORD_SET.add(forcedWord);
+        document.getElementById('modeBadge').textContent = isClassRound ? '실시간 학급 대전' : '출제 문제';
+        document.getElementById('modeBadge').className = 'text-[10px] px-2 py-0.5 rounded-full bg-[#ffead6] text-[#d95d0b] font-bold';
+      } else {
+        const randIdx = Math.floor(Math.random() * ANSWER_WORDS.length);
+        targetWord = ANSWER_WORDS[randIdx];
+        document.getElementById('modeBadge').textContent = '무제한 연습';
+        document.getElementById('modeBadge').className = 'text-[10px] px-2 py-0.5 rounded-full bg-[#f2ece1] text-[#6e6254] font-semibold';
+      }
+
+      targetAnalyzed = [
+        analyzeHangulChar(targetWord[0]),
+        analyzeHangulChar(targetWord[1])
+      ];
+
+      currentRow = 0;
+      currentJamos = [];
+      boardState = [];
+      isGameOver = false;
+      pumpkinUsed = false;
+      kiwiTriggered = false;
+
+      keyStates = {};
+      KEYBOARD_ROWS.flat().forEach(k => {
+        if (k !== '🎃' && k !== '⌫' && k !== '⏎') {
+          keyStates[k] = 'white';
+        }
+      });
+
+      window.justRevealedJamo = null;
+
+      document.getElementById('attemptCounter').textContent = '0';
+      document.getElementById('pumpkinBanner').classList.add('hidden');
+      document.getElementById('pumpkinBanner').classList.remove('flex');
+      setNpcSpeech('👵', '야채가게 할머니', '어서 오세요~ 2글자 표준어를 입력하면 채소 힌트를 드릴게요!');
+
+      renderBoard();
+      renderKeyboard();
+    };
+
+    function setNpcSpeech(avatar, name, msg) {
+      document.getElementById('npcAvatar').textContent = avatar;
+      document.getElementById('npcName').textContent = name;
+      document.getElementById('npcMessage').textContent = msg;
+    }
+
+    function evaluateGuess(guessWord) {
+      const g0 = analyzeHangulChar(guessWord[0]);
+      const g1 = analyzeHangulChar(guessWord[1]);
+      const t0 = targetAnalyzed[0];
+      const t1 = targetAnalyzed[1];
+
+      const judgeSingle = (gSelf, tSelf, tOther) => {
+        if (gSelf.char === tSelf.char) {
+          return { type: 'carrot', emoji: '🥕', css: 'hint-carrot', label: '당연하죠~ 해당 글자와 일치해요!' };
+        }
+        let matchSelfCount = 0;
+        gSelf.jamoSet.forEach(j => { if (tSelf.jamoSet.has(j)) matchSelfCount++; });
+        const choMatch = (gSelf.cho === tSelf.cho);
+
+        if (choMatch && matchSelfCount >= 2) {
+          return { type: 'mushroom', emoji: '🍄', css: 'hint-mushroom', label: '비슷해요~ 자음과 모음 중 2개 이상이 일치하고 첫 자음도 일치해요!' };
+        }
+        if (!choMatch && matchSelfCount >= 2) {
+          return { type: 'garlic', emoji: '🧄', css: 'hint-garlic', label: '많을 거예요~ 자음과 모음 중 2개 이상이 있지만 첫 자음은 일치하지 않아요!' };
+        }
+        if (matchSelfCount === 1) {
+          return { type: 'eggplant', emoji: '🍆', css: 'hint-eggplant', label: '가지고 있어요~ 입력한 자음과 모음 중 하나만 있어요!' };
+        }
+        let matchOtherCount = 0;
+        gSelf.jamoSet.forEach(j => { if (tOther.jamoSet.has(j)) matchOtherCount++; });
+        if (matchOtherCount >= 1) {
+          return { type: 'banana', emoji: '🍌', css: 'hint-banana', label: '반대로요~ 입력한 자음과 모음 중 1개 이상 있긴 있는데 반대쪽 글자에서 일치해요!' };
+        }
+        return { type: 'apple', emoji: '🍎', css: 'hint-apple', label: '사과를 받아주세요~ 정답 두 글자 모두에서 일치하는 자음과 모음이 없어요!' };
+      };
+
+      return [
+        { char: guessWord[0], analyzed: g0, ...judgeSingle(g0, t0, t1) },
+        { char: guessWord[1], analyzed: g1, ...judgeSingle(g1, t1, t0) }
+      ];
+    }
+
+    function updateKeyboardLogic() {
+      boardState.forEach(row => {
+        row.chars.forEach(cell => {
+          cell.analyzed.jamoSet.forEach(j => {
+            if (keyStates[j] === 'white') keyStates[j] = 'gray';
+          });
+        });
+      });
+
+      boardState.forEach(row => {
+        row.chars.forEach(cell => {
+          const jamos = Array.from(cell.analyzed.jamoSet);
+          if (cell.type === 'apple') {
+            jamos.forEach(j => { if (keyStates[j] !== 'orange') keyStates[j] = 'red'; });
+          }
+          if (cell.type === 'carrot') {
+            jamos.forEach(j => { keyStates[j] = 'orange'; });
+          }
+          if (cell.type === 'mushroom') {
+            keyStates[cell.analyzed.cho] = 'orange';
+          }
+        });
+      });
+
+      let changed = true;
+      while (changed) {
+        changed = false;
+        boardState.forEach(row => {
+          row.chars.forEach(cell => {
+            const jamos = Array.from(cell.analyzed.jamoSet);
+            const nonRedJamos = jamos.filter(j => keyStates[j] !== 'red');
+
+            if ((cell.type === 'mushroom' || cell.type === 'garlic') && nonRedJamos.length === 2) {
+              nonRedJamos.forEach(j => {
+                if (keyStates[j] !== 'orange') { keyStates[j] = 'orange'; changed = true; }
+              });
+            }
+            if ((cell.type === 'eggplant' || cell.type === 'banana') && nonRedJamos.length === 1) {
+              const onlyJ = nonRedJamos[0];
+              if (keyStates[onlyJ] !== 'orange') { keyStates[onlyJ] = 'orange'; changed = true; }
+            }
+            if (cell.type === 'eggplant') {
+              const orangeCount = jamos.filter(j => keyStates[j] === 'orange').length;
+              if (orangeCount >= 1) {
+                jamos.forEach(j => {
+                  if (keyStates[j] !== 'orange' && keyStates[j] !== 'red') { keyStates[j] = 'red'; changed = true; }
+                });
+              }
+            }
+          });
+        });
+      }
+
+      if (kiwiTriggered) {
+        const allTargetJamos = new Set([...targetAnalyzed[0].jamoSet, ...targetAnalyzed[1].jamoSet]);
+        Object.keys(keyStates).forEach(k => {
+          keyStates[k] = allTargetJamos.has(k) ? 'orange' : 'disabled-red';
+        });
+      }
+    }
+
+    function triggerPumpkinHint() {
+      if (isGameOver) return;
+      if (currentRow < 3) {
+        setNpcSpeech('👵', '야채가게 할머니', '호박 힌트는 3번째 시도까지 맞히지 못했을 때 열려요!');
+        return;
+      }
+      if (pumpkinUsed) {
+        setNpcSpeech('👵', '야채가게 할머니', '호박 힌트는 한 판에 딱 한 번만 쓸 수 있어요~');
+        return;
+      }
+
+      pumpkinUsed = true;
+
+      // 학급 대전 중이라면 힌트 사용 여부 즉시 동기화
+      if (classSession.active && classSession.role === 'student') {
+        syncStudentRoundProgress('playing', currentRow, true);
+      }
+
+      const allTargetJamos = Array.from(new Set([...targetAnalyzed[0].jamoSet, ...targetAnalyzed[1].jamoSet]));
+      const unrevealedJamos = allTargetJamos.filter(j => keyStates[j] !== 'orange');
+
+      if (unrevealedJamos.length > 0) {
+        const picked = unrevealedJamos[Math.floor(Math.random() * unrevealedJamos.length)];
+        keyStates[picked] = 'orange';
+        window.justRevealedJamo = picked;
+        updateKeyboardLogic();
+
+        if (boardState.length > 0) {
+          boardState[boardState.length - 1].extraHint = {
+            emoji: '🎃',
+            jamo: picked,
+            text: `정답에 '${picked}' 자모가 들어가요!`
+          };
+        }
+
+        const banner = document.getElementById('pumpkinBanner');
+        document.getElementById('pumpkinBannerEmoji').textContent = '🎃';
+        document.getElementById('pumpkinBannerTitle').textContent = '호박 추가 힌트 발동! (대박이에요~)';
+        document.getElementById('pumpkinBannerDesc').textContent = `정답 두 글자 중에 '${picked}' 자모가 확실히 들어가요!`;
+        document.getElementById('pumpkinBannerJamo').textContent = picked;
+        banner.classList.remove('hidden');
+        banner.classList.add('flex');
+
+        setNpcSpeech('🎃', '호박 힌트 (대박이에요~)', `정답 두 글자 중에 [ ${picked} ] 자모가 확실히 들어가요!`);
+      } else {
+        kiwiTriggered = true;
+        window.justRevealedJamo = null;
+        updateKeyboardLogic();
+
+        if (boardState.length > 0) {
+          boardState[boardState.length - 1].extraHint = {
+            emoji: '🥝',
+            jamo: '완료',
+            text: '정답 자모만 남겼어요!'
+          };
+        }
+
+        const banner = document.getElementById('pumpkinBanner');
+        document.getElementById('pumpkinBannerEmoji').textContent = '🥝';
+        document.getElementById('pumpkinBannerTitle').textContent = '다래 힌트 발동! (다래요~)';
+        document.getElementById('pumpkinBannerDesc').textContent = '정답에 쓰이는 자모만 남기고 나머지 자판을 잠갔어요!';
+        document.getElementById('pumpkinBannerJamo').textContent = '🥝';
+        banner.classList.remove('hidden');
+        banner.classList.add('flex');
+
+        setNpcSpeech('🥝', '다래 힌트 (다래요~)', '정답에서 일치하는 자음과 모음은 주황색 자판 것들뿐이에요!');
+      }
+
+      renderBoard();
+      renderKeyboard();
+      setTimeout(() => { window.justRevealedJamo = null; }, 2000);
+    }
+
+    function handleKeyInput(key) {
+      if (isGameOver) return;
+      if (key === '🎃') { triggerPumpkinHint(); return; }
+      if (key === '⌫') {
+        if (currentJamos.length > 0) { currentJamos.pop(); renderBoard(); }
+        return;
+      }
+      if (key === '⏎') { submitCurrentGuess(); return; }
+      if (keyStates[key] === 'disabled-red') return;
+
+      const nextJamos = [...currentJamos, key];
+      const composed = composeKoreanFromJamos(nextJamos);
+      if (composed.length <= 2) {
+        currentJamos = nextJamos;
+        renderBoard();
+      }
+    }
+
+    function shakeCurrentRow(message) {
+      setNpcSpeech('🐯', '심술쟁이 호랑이', message);
+      const rowEl = document.getElementById(`board-row-${currentRow}`);
+      if (rowEl) {
+        rowEl.classList.remove('row-shake');
+        void rowEl.offsetWidth;
+        rowEl.classList.add('row-shake');
+      }
+    }
+
+    function submitCurrentGuess() {
+      const composed = composeKoreanFromJamos(currentJamos);
+      if (composed.length !== 2) {
+        shakeCurrentRow('2글자를 모두 완성해서 입력해야 해요!');
+        return;
+      }
+
+      const c0 = composed.charCodeAt(0);
+      const c1 = composed.charCodeAt(1);
+      if (c0 < 0xAC00 || c0 > 0xD7A3 || c1 < 0xAC00 || c1 > 0xD7A3) {
+        shakeCurrentRow('자음이나 모음만 남지 않게 완성된 글자로 만들어주세요!');
+        return;
+      }
+
+      const freeMode = document.getElementById('freeInputToggle').checked;
+      if (!freeMode && !VALID_WORD_SET.has(composed)) {
+        shakeCurrentRow(`'${composed}'은(는) 사전에 없는 단어예요! 다른 2글자 단어를 넣어보세요.`);
+        return;
+      }
+
+      const evaluatedChars = evaluateGuess(composed);
+      boardState.push({ word: composed, chars: evaluatedChars, extraHint: null });
+
+      currentRow++;
+      currentJamos = [];
+      document.getElementById('attemptCounter').textContent = String(currentRow);
+      updateKeyboardLogic();
+
+      // 승리 여부 확인
+      if (evaluatedChars[0].type === 'carrot' && evaluatedChars[1].type === 'carrot') {
+        isGameOver = true;
+        renderBoard();
+        renderKeyboard();
+
+        if (classSession.active && classSession.role === 'student') {
+          setNpcSpeech('🎉', '정답 성공!', `${currentRow}번 만에 맞혔어요! 다른 친구들이 끝날 때까지 현황판에서 기다려주세요.`);
+          syncStudentRoundProgress('solved', currentRow, pumpkinUsed, true, false);
+          setTimeout(() => openModal('classDashboardModal'), 700);
+        } else {
+          streak++;
+          document.getElementById('streakCounter').textContent = String(streak);
+          setNpcSpeech('👵', '야채가게 할머니', `정답이에요! ${currentRow}번 만에 쌍근(🥕🥕)을 찾으셨네요!`);
+          setTimeout(() => showResultModal(true), 550);
+        }
+        return;
+      }
+
+      // 7회 기회 모두 소진(패배) 확인
+      if (currentRow >= MAX_ATTEMPTS) {
+        isGameOver = true;
+        renderBoard();
+        renderKeyboard();
+
+        if (classSession.active && classSession.role === 'student') {
+          setNpcSpeech('🐯', '7회 기회 소진!', `아쉽게도 이번 라운드는 7번 기회를 모두 썼어요. 곧 순위가 공개됩니다!`);
+          syncStudentRoundProgress('failed', MAX_ATTEMPTS, pumpkinUsed, false, true);
+          setTimeout(() => openModal('classDashboardModal'), 700);
+        } else {
+          streak = 0;
+          document.getElementById('streakCounter').textContent = '0';
+          setNpcSpeech('🐯', '야채가게 호랑이', `어흥! 아쉽게도 7번 안에 못 맞혔네요. 정답은 '${targetWord}'였어요!`);
+          setTimeout(() => showResultModal(false), 550);
+        }
+        return;
+      }
+
+      // 진행 중 상태 동기화 (학급 대전)
+      if (classSession.active && classSession.role === 'student') {
+        syncStudentRoundProgress('playing', currentRow, pumpkinUsed);
+      }
+
+      if (currentRow === 3 && !pumpkinUsed) {
+        setNpcSpeech('🎃', '야채가게 할머니', '3번 시도하셨네요! 이제 자판의 호박(🎃) 버튼을 눌러 힌트를 쓸 수 있어요.');
+      } else {
+        setNpcSpeech(
+          '👵',
+          '야채가게 할머니',
+          `첫째 글자는 ${evaluatedChars[0].emoji}, 둘째 글자는 ${evaluatedChars[1].emoji} 힌트예요! (칸을 누르면 설명이 나와요)`
+        );
+      }
+
+      renderBoard();
+      renderKeyboard();
+    }
+
+    /**
+     * ============================================================================
+     * 7. 보드 & 가상 키보드 렌더링
+     * ============================================================================
+     */
+    function renderBoard() {
+      const container = document.getElementById('boardContainer');
+      container.innerHTML = '';
+      const typingWord = composeKoreanFromJamos(currentJamos);
+
+      for (let r = 0; r < MAX_ATTEMPTS; r++) {
+        const rowDiv = document.createElement('div');
+        rowDiv.id = `board-row-${r}`;
+        rowDiv.className = 'flex items-center justify-center gap-2';
+
+        if (r < boardState.length) {
+          const rowData = boardState[r];
+          rowData.chars.forEach((cell, idx) => {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = `w-24 sm:w-28 h-12 sm:h-14 rounded-2xl border-2 flex items-center justify-between px-3 shadow-sm font-black text-xl sm:text-2xl transition active:scale-95 ${cell.css} ${r === boardState.length - 1 ? 'tile-pop' : ''}`;
+            tile.innerHTML = `<span>${cell.char}</span><span class="text-xl sm:text-2xl">${cell.emoji}</span>`;
+            tile.onclick = () => setNpcSpeech(cell.emoji, `${idx === 0 ? '첫째' : '둘째'} 글자 '${cell.char}' 힌트`, cell.label);
+            rowDiv.appendChild(tile);
+          });
+
+          if (rowData.extraHint) {
+            const badge = document.createElement('div');
+            badge.className = 'flex items-center gap-1 text-sm sm:text-base font-black bg-[#fff3d6] text-[#c95608] border-2 border-[#ff8c38] rounded-xl px-2 py-1 shadow-sm cursor-pointer';
+            badge.innerHTML = `<span>${rowData.extraHint.emoji}</span><span>${rowData.extraHint.jamo || ''}</span>`;
+            badge.onclick = () => setNpcSpeech(rowData.extraHint.emoji, '추가 힌트', rowData.extraHint.text);
+            rowDiv.appendChild(badge);
+          }
+        } else if (r === currentRow && !isGameOver) {
+          for (let c = 0; c < 2; c++) {
+            const ch = typingWord[c] || '';
+            const tile = document.createElement('div');
+            tile.className = `w-24 sm:w-28 h-12 sm:h-14 rounded-2xl border-2 flex items-center justify-center font-black text-xl sm:text-2xl bg-white shadow-inner transition ${
+              ch ? 'border-[#ff8c38] text-[#2c241e]' : 'border-[#d6cec2] text-transparent'
+            }`;
+            tile.textContent = ch || '·';
+            rowDiv.appendChild(tile);
+          }
+        } else {
+          for (let c = 0; c < 2; c++) {
+            const tile = document.createElement('div');
+            tile.className = 'w-24 sm:w-28 h-12 sm:h-14 rounded-2xl border border-[#e0d6c5] bg-[#f0eadf]/70 flex items-center justify-center';
+            rowDiv.appendChild(tile);
+          }
+        }
+        container.appendChild(rowDiv);
+      }
+    }
+
+    function renderKeyboard() {
+      const container = document.getElementById('keyboardContainer');
+      container.innerHTML = '';
+
+      KEYBOARD_ROWS.forEach(rowKeys => {
+        const rowDiv = document.createElement('div');
+        rowDiv.className = 'flex items-center justify-center gap-1 sm:gap-1.5 w-full';
+
+        rowKeys.forEach(k => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+
+          if (k === '🎃') {
+            const canUse = (!isGameOver && currentRow >= 3 && !pumpkinUsed);
+            btn.className = `key-btn flex-1 h-10 sm:h-11 rounded-xl font-bold text-base sm:text-lg flex items-center justify-center ${
+              pumpkinUsed ? 'pumpkin-used' : (canUse ? 'pumpkin-ready' : 'pumpkin-locked')
+            }`;
+            btn.textContent = kiwiTriggered ? '🥝' : '🎃';
+          } else if (k === '⌫') {
+            btn.className = 'key-btn px-2.5 sm:px-3.5 h-10 sm:h-11 rounded-xl bg-[#d6cec2] hover:bg-[#c7beb0] text-[#2c241e] font-bold text-sm sm:text-base flex items-center justify-center';
+            btn.textContent = '⌫';
+          } else if (k === '⏎') {
+            btn.className = 'key-btn px-3 sm:px-4 h-10 sm:h-11 rounded-xl bg-[#ff8c38] hover:bg-[#e57827] text-white font-bold text-sm sm:text-base flex items-center justify-center';
+            btn.textContent = '⏎';
+          } else {
+            const st = keyStates[k] || 'white';
+            const isJustRevealed = (window.justRevealedJamo === k);
+            btn.className = `key-btn flex-1 h-10 sm:h-11 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center key-${st} ${isJustRevealed ? 'key-just-revealed ring-2 ring-[#ff8c38]' : ''}`;
+            btn.textContent = k;
+            if (st === 'disabled-red') btn.disabled = true;
+          }
+
+          btn.onclick = () => handleKeyInput(k);
+          rowDiv.appendChild(btn);
+        });
+        container.appendChild(rowDiv);
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 8. 모달, 결과 복사 및 물리 키보드 지원
+     * ============================================================================
+     */
+    window.openModal = function(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    };
+
+    window.closeModal = function(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    };
+
+    function showResultModal(isWin) {
+      document.getElementById('resultEmoji').textContent = isWin ? '🥕🥕' : '🐯';
+      document.getElementById('resultTitle').textContent = isWin ? '쌍근 성공!' : '호랑이에게 잡혔어요!';
+      document.getElementById('resultSubtitle').textContent = isWin ? `${currentRow}번 만에 정답을 맞혔어요!` : '7번의 기회를 모두 사용했어요.';
+      document.getElementById('resultAnswerWord').textContent = targetWord;
+      document.getElementById('copyToast').textContent = '';
+
+      const gridLines = boardState.map(row => {
+        const line = row.chars.map(c => c.emoji).join('');
+        return row.extraHint ? `${line} ${row.extraHint.emoji}` : line;
+      }).join('<br/>');
+      document.getElementById('resultEmojiGrid').innerHTML = gridLines;
+
+      openModal('resultModal');
+    }
+
+    function copyToClipboardFallback(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+
+    window.copyResultText = function() {
+      const isWin = boardState[boardState.length - 1]?.chars.every(c => c.type === 'carrot');
+      const scoreText = isWin ? `${currentRow}/7 🥕🥕` : `X/7 🐯`;
+      const lines = boardState.map(row => {
+        const base = row.chars.map(c => c.emoji).join('');
+        return row.extraHint ? `${base}${row.extraHint.emoji}` : base;
+      }).join('\n');
+
+      copyToClipboardFallback(`쌍근 연습판 ${scoreText}\n${lines}`);
+      document.getElementById('copyToast').textContent = '결과가 클립보드에 복사되었습니다!';
+    };
+
+    const QWERTY_TO_JAMO = {
+      'q': 'ㅂ', 'Q': 'ㅃ', 'w': 'ㅈ', 'W': 'ㅉ', 'e': 'ㄷ', 'E': 'ㄸ', 'r': 'ㄱ', 'R': 'ㄲ', 't': 'ㅅ', 'T': 'ㅆ',
+      'y': 'ㅛ', 'Y': 'ㅛ', 'u': 'ㅕ', 'U': 'ㅕ', 'i': 'ㅑ', 'I': 'ㅑ', 'o': 'ㅐ', 'O': 'ㅒ', 'p': 'ㅔ', 'P': 'ㅖ',
+      'a': 'ㅁ', 'A': 'ㅁ', 's': 'ㄴ', 'S': 'ㄴ', 'd': 'ㅇ', 'D': 'ㅇ', 'f': 'ㄹ', 'F': 'ㄹ', 'g': 'ㅎ', 'G': 'ㅎ',
+      'h': 'ㅗ', 'H': 'ㅗ', 'j': 'ㅓ', 'J': 'ㅓ', 'k': 'ㅏ', 'K': 'ㅏ', 'l': 'ㅣ', 'L': 'ㅣ',
+      'z': 'ㅋ', 'Z': 'ㅋ', 'x': 'ㅌ', 'X': 'ㅌ', 'c': 'ㅊ', 'C': 'ㅊ', 'v': 'ㅍ', 'V': 'ㅍ',
+      'b': 'ㅠ', 'B': 'ㅠ', 'n': 'ㅜ', 'N': 'ㅜ', 'm': 'ㅡ', 'M': 'ㅡ'
+    };
+
+    document.addEventListener('keydown', (e) => {
+      const anyModalOpen =
+        document.getElementById('helpModal').classList.contains('flex') ||
+        document.getElementById('resultModal').classList.contains('flex') ||
+        document.getElementById('classLobbyModal').classList.contains('flex') ||
+        document.getElementById('classDashboardModal').classList.contains('flex');
+
+      if (anyModalOpen) return;
+
+      if (e.key === 'Backspace') { e.preventDefault(); handleKeyInput('⌫'); }
+      else if (e.key === 'Enter') { e.preventDefault(); handleKeyInput('⏎'); }
+      else if (QWERTY_TO_JAMO[e.key]) { e.preventDefault(); handleKeyInput(QWERTY_TO_JAMO[e.key]); }
+      else if (CHOSEONG_LIST.includes(e.key) || JUNGSEONG_LIST.includes(e.key)) { e.preventDefault(); handleKeyInput(e.key); }
+    });
+
+    window.onload = async function () {
+      startNewGame();
+      loadExtendedKoreanDictionary();
+      await initRealtimeBroker();
+      checkRoomJoinParam();
+    };
+  </script>
+</body>
+</html>
