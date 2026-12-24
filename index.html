@@ -563,8 +563,9 @@
         }
 
         const brokers = [
+          'wss://broker.hivemq.com:8884/mqtt',
           'wss://broker.emqx.io:8084/mqtt',
-          'wss://broker.hivemq.com:8884/mqtt'
+          'wss://test.mosquitto.org:8081/mqtt'
         ];
         let brokerIdx = 0;
 
@@ -576,18 +577,18 @@
 
         const connectNext = () => {
           const url = brokers[brokerIdx];
-          updateServerStatusUI(false, '실시간 서버 연결 중...');
+          updateServerStatusUI(false, `실시간 서버 연결 중... (${brokerIdx + 1}/${brokers.length})`);
 
           let client = null;
           try {
             client = mqtt.connect(url, {
               clientId: 'ssaangn_' + Math.random().toString(16).slice(2, 10),
               clean: true,
-              connectTimeout: 4000,
-              reconnectPeriod: 0
+              connectTimeout: 5000,
+              reconnectPeriod: 3000,
+              keepalive: 30
             });
           } catch (secErr) {
-            // SecurityError 발생 시 즉시 로컬 모드로 안전 전환
             fallbackToLocal();
             return;
           }
@@ -599,6 +600,9 @@
             transportMode = 'mqtt';
             updateServerStatusUI(true, '● 클라우드 실시간 서버 연결됨');
             setupMqttMessageHandler(client);
+            if (classSession.active && classSession.roomCode) {
+              client.subscribe(`${ROOM_TOPIC_PREFIX}${classSession.roomCode}/#`, { qos: 1 });
+            }
             if (!settled) {
               settled = true;
               resolve(true);
@@ -606,8 +610,8 @@
           });
 
           client.on('error', () => {
-            try { client.end(true); } catch (e) {}
             if (!settled) {
+              try { client.end(true); } catch (e) {}
               if (brokerIdx < brokers.length - 1) {
                 brokerIdx++;
                 connectNext();
@@ -653,6 +657,12 @@
       const baseTopic = `${ROOM_TOPIC_PREFIX}${classSession.roomCode}`;
       if (!topic.startsWith(baseTopic)) return;
       if (!data || typeof data !== 'object') return;
+
+      // 0) 학생의 방 정보 동기화 요청(ping)에 교사가 즉시 현재 방 상태 응답
+      if (topic === `${baseTopic}/ping` && classSession.role === 'teacher' && classSession.roomData) {
+        publishMessage(`${baseTopic}/state`, classSession.roomData, true);
+        return;
+      }
 
       // 1) 방 상태 동기화
       if (topic === `${baseTopic}/state`) {
@@ -1028,11 +1038,12 @@
         feedback.textContent = '사용할 닉네임을 입력해 주세요.';
         return;
       }
-      if (!isBrokerConnected) {
+      if (!isBrokerConnected || (transportMode === 'mqtt' && (!mqttClient || !mqttClient.connected))) {
+        feedback.textContent = '클라우드 서버에 연결하는 중입니다...';
         await initRealtimeBroker();
       }
 
-      feedback.textContent = '방 정보를 확인하는 중...';
+      feedback.textContent = `방 #${code}에 연결하는 중입니다...`;
 
       const baseTopic = `${ROOM_TOPIC_PREFIX}${code}`;
       let foundRoom = false;
@@ -1052,9 +1063,9 @@
       const finalizeJoin = () => {
         if (!foundRoom) {
           if (transportMode === 'mqtt' && mqttClient) {
-            mqttClient.unsubscribe(`${baseTopic}/#`);
+            try { mqttClient.unsubscribe(`${baseTopic}/#`); } catch (e) {}
           }
-          feedback.textContent = '존재하지 않는 방 번호이거나 아직 개설되지 않은 방입니다!';
+          feedback.textContent = '방 응답이 없습니다. 선생님이 방을 먼저 열었는지 & 와이파이 상태를 확인해 주세요!';
           return;
         }
 
@@ -1092,26 +1103,45 @@
         return;
       }
 
-      // 2) 클라우드 MQTT 브로커에서 방 상태 수신 대기
+      // 2) 클라우드 MQTT 브로커에서 방 상태 수신 대기 + 교사에게 즉시 ping 전송
+      let settled = false;
       const verifyListener = (topic, msgBuf) => {
+        if (settled) return;
         if (topic === `${baseTopic}/state`) {
           try {
             const parsed = JSON.parse(msgBuf.toString());
             if (parsed && parsed.roomCode === code) {
               foundRoom = true;
               classSession.roomData = parsed;
+              settled = true;
+              mqttClient.removeListener('message', verifyListener);
+              finalizeJoin();
             }
           } catch (e) {}
         }
       };
 
       mqttClient.on('message', verifyListener);
-      mqttClient.subscribe(`${baseTopic}/#`, { qos: 1 });
+      mqttClient.subscribe(`${baseTopic}/#`, { qos: 1 }, () => {
+        // 구독 완료 즉시 교사에게 방 정보 요청 신호 전송
+        publishMessage(`${baseTopic}/ping`, { from: MY_CLIENT_ID, at: Date.now() }, false);
+      });
 
+      // 1.2초 후에도 응답 없으면 ping 한 번 더 전송
       setTimeout(() => {
-        mqttClient.removeListener('message', verifyListener);
-        finalizeJoin();
-      }, 900);
+        if (!settled) {
+          publishMessage(`${baseTopic}/ping`, { from: MY_CLIENT_ID, retry: 1, at: Date.now() }, false);
+        }
+      }, 1200);
+
+      // 최대 3.5초 대기 후 최종 판정
+      setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          mqttClient.removeListener('message', verifyListener);
+          finalizeJoin();
+        }
+      }, 3500);
     };
 
     function setupClassUIForRole() {
